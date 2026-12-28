@@ -746,11 +746,11 @@ describe('multichat renderer UI', () => {
       expect(mock.api.updateSettings).toHaveBeenCalledWith({
         appearance: { showChatBadges: false },
       });
+      expect(screen.queryByAltText('NASA Artemis II')).not.toBeInTheDocument();
+      expect(twitchToggle).toBeDisabled();
+      expect(youtubeToggle).toBeDisabled();
+      expect(xToggle).toBeDisabled();
     });
-    expect(screen.queryByAltText('NASA Artemis II')).not.toBeInTheDocument();
-    expect(twitchToggle).toBeDisabled();
-    expect(youtubeToggle).toBeDisabled();
-    expect(xToggle).toBeDisabled();
 
     // Master toggle back ON restores Twitch badges
     fireEvent.click(masterToggle);
@@ -815,10 +815,10 @@ describe('multichat renderer UI', () => {
       expect(mock.api.updateSettings).toHaveBeenCalledWith({
         obsOverlay: { showChatBadges: false },
       });
+      expect(twitchToggle).toBeDisabled();
+      expect(youtubeToggle).toBeDisabled();
+      expect(xToggle).toBeDisabled();
     });
-    expect(twitchToggle).toBeDisabled();
-    expect(youtubeToggle).toBeDisabled();
-    expect(xToggle).toBeDisabled();
   });
 
   it('allows uncapped desktop chat font size and applies it to the chat feed', async () => {
