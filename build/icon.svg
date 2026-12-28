@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg-grad" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b1b22"/>
+      <stop offset="100%" stop-color="#111114"/>
+    </linearGradient>
+    <linearGradient id="bubble-grad" x1="104" y1="116" x2="408" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#262631"/>
+      <stop offset="100%" stop-color="#1b1b23"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg-grad)" stroke="#2e2e3a" stroke-width="6"/>
+  <path
+    d="M164 118 H348 C382 118 408 144 408 178 V284 C408 318 382 344 348 344 H222 L144 398 C137 403 128 398 128 389 V338 C113 326 104 306 104 284 V178 C104 144 130 118 164 118 Z"
+    fill="url(#bubble-grad)"
+    stroke="#e4e4e7"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+  <circle cx="184" cy="231" r="25" fill="#9146ff"/>
+  <circle cx="256" cy="231" r="25" fill="#ff2a3a"/>
+  <circle cx="328" cy="231" r="25" fill="#f4f4f5"/>
+</svg>
