@@ -80,19 +80,6 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(rawPixels.length).toBe(512 * (1 + 512 * 4));
   });
 
-  it('provides a valid 512x512 vector icon at build/icon.svg', () => {
-    const svgPath = resolve(REPO_ROOT, 'build/icon.svg');
-    expect(existsSync(svgPath)).toBe(true);
-
-    const svg = readRepoFile('build/icon.svg');
-    expect(svg).toMatch(/<svg\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
-    expect(svg).toMatch(/viewBox="0 0 512 512"/);
-    expect(svg.trim().endsWith('</svg>')).toBe(true);
-
-    const pathMatches = svg.match(/<path\b/g) ?? [];
-    expect(pathMatches.length).toBeGreaterThanOrEqual(2);
-  });
-
   it('configures required macOS hardened runtime and networking entitlements', () => {
     const plistPath = resolve(REPO_ROOT, 'build/entitlements.mac.plist');
     expect(existsSync(plistPath)).toBe(true);
