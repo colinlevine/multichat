@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SettingsStore } from '../../src/main/config';
 import type { AppSettings } from '../../src/shared/types';
-import { DEFAULT_SETTINGS } from '../../src/shared/validation';
+import { CURRENT_SCHEMA_VERSION, DEFAULT_CHAT_BADGES, DEFAULT_SETTINGS } from '../../src/shared/validation';
 
 const TEST_TMP_ROOT = '/tmp/multichat-settings-store';
 
@@ -36,7 +36,9 @@ describe('SettingsStore', () => {
     const snapshot = store.get();
     snapshot.platforms.twitch = 'mutated';
     snapshot.obsOverlay.enabled = true;
+    snapshot.obsOverlay.chatBadges.twitch = false;
     snapshot.appearance.fontSize = 24;
+    snapshot.appearance.chatBadges.x = false;
 
     expect(store.get()).toEqual(DEFAULT_SETTINGS);
   });
@@ -58,11 +60,12 @@ describe('SettingsStore', () => {
     expect(await store.load()).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('sanitizes malformed or out-of-range persisted JSON on load', async () => {
+  it('sanitizes malformed or out-of-range persisted JSON on load without upper font cap', async () => {
     const filePath = join(workDir, 'settings.json');
     await writeFile(
       filePath,
       JSON.stringify({
+        schemaVersion: 2,
         platforms: {
           twitch: '  https://www.twitch.tv/HasanAbi  ',
           youtube: 'Ludwig',
@@ -76,12 +79,16 @@ describe('SettingsStore', () => {
           fadeAfterSeconds: -50,
           showTimestamps: 'yes',
           showPlatformBadges: false,
+          showChatBadges: false,
+          chatBadges: { twitch: false, youtube: 'invalid', x: false },
         },
         appearance: {
           fontSize: 4,
           showTimestamps: false,
           compactMode: 'nope',
           maxBufferMessages: 999999,
+          showChatBadges: true,
+          chatBadges: { youtube: false },
         },
       }),
       'utf8',
@@ -91,6 +98,7 @@ describe('SettingsStore', () => {
     const loaded = await store.load();
 
     expect(loaded).toEqual({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       platforms: {
         twitch: 'hasanabi',
         youtube: '@Ludwig',
@@ -99,17 +107,21 @@ describe('SettingsStore', () => {
       obsOverlay: {
         enabled: true,
         port: 1024,
-        fontSize: 48,
+        fontSize: 999,
         maxMessages: 5,
         fadeAfterSeconds: 0,
         showTimestamps: DEFAULT_SETTINGS.obsOverlay.showTimestamps,
         showPlatformBadges: false,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: true, x: false },
       },
       appearance: {
-        fontSize: 10,
+        fontSize: 8,
         showTimestamps: false,
         compactMode: DEFAULT_SETTINGS.appearance.compactMode,
         maxBufferMessages: 5000,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: false, x: true },
       },
     });
   });
@@ -120,6 +132,7 @@ describe('SettingsStore', () => {
     const writer = new SettingsStore({ filePath });
 
     const toSave: AppSettings = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       platforms: {
         twitch: '  #Shroud ',
         youtube: 'https://www.youtube.com/@NASA/live',
@@ -128,17 +141,21 @@ describe('SettingsStore', () => {
       obsOverlay: {
         enabled: true,
         port: 48123,
-        fontSize: 20,
+        fontSize: 24,
         maxMessages: 50,
         fadeAfterSeconds: 30,
         showTimestamps: true,
         showPlatformBadges: false,
+        showChatBadges: true,
+        chatBadges: { ...DEFAULT_CHAT_BADGES, x: false },
       },
       appearance: {
-        fontSize: 15,
+        fontSize: 28,
         showTimestamps: false,
         compactMode: false,
         maxBufferMessages: 1000,
+        showChatBadges: true,
+        chatBadges: { ...DEFAULT_CHAT_BADGES },
       },
     };
 
@@ -161,11 +178,12 @@ describe('SettingsStore', () => {
     expect(reader.get()).toEqual(saved);
   });
 
-  it('applies partial updates while preserving all untouched fields and sanitizing values', async () => {
+  it('applies partial updates including nested chatBadges while preserving all untouched fields', async () => {
     const filePath = join(workDir, 'settings.json');
     const store = new SettingsStore({ filePath });
 
     await store.save({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       platforms: { twitch: 'lirik', youtube: '@mkbhd', x: 'elonmusk' },
       obsOverlay: {
         enabled: true,
@@ -175,43 +193,57 @@ describe('SettingsStore', () => {
         fadeAfterSeconds: 15,
         showTimestamps: true,
         showPlatformBadges: true,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: true, x: true },
       },
       appearance: {
-        fontSize: 14,
+        fontSize: 22,
         showTimestamps: true,
         compactMode: false,
         maxBufferMessages: 800,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: true, x: true },
       },
     });
 
     const afterObsPatch = await store.update({
-      obsOverlay: { fontSize: 100, showPlatformBadges: false },
+      obsOverlay: {
+        fontSize: 100,
+        showPlatformBadges: false,
+        chatBadges: { twitch: false },
+      },
     });
     expect(afterObsPatch.platforms).toEqual({ twitch: 'lirik', youtube: '@mkbhd', x: 'elonmusk' });
     expect(afterObsPatch.obsOverlay).toEqual({
       enabled: true,
       port: 48000,
-      fontSize: 48,
+      fontSize: 100,
       maxMessages: 60,
       fadeAfterSeconds: 15,
       showTimestamps: true,
       showPlatformBadges: false,
+      showChatBadges: true,
+      chatBadges: { twitch: false, youtube: true, x: true },
     });
     expect(afterObsPatch.appearance).toEqual({
-      fontSize: 14,
+      fontSize: 22,
       showTimestamps: true,
       compactMode: false,
       maxBufferMessages: 800,
+      showChatBadges: true,
+      chatBadges: { twitch: true, youtube: true, x: true },
     });
 
     const afterAppearancePatch = await store.update({
-      appearance: { compactMode: true, fontSize: undefined },
+      appearance: { compactMode: true, fontSize: undefined, chatBadges: { x: false } },
     });
     expect(afterAppearancePatch.appearance).toEqual({
-      fontSize: 14,
+      fontSize: 22,
       showTimestamps: true,
       compactMode: true,
       maxBufferMessages: 800,
+      showChatBadges: true,
+      chatBadges: { twitch: true, youtube: true, x: false },
     });
     expect(afterAppearancePatch.obsOverlay.showPlatformBadges).toBe(false);
 
@@ -234,10 +266,9 @@ describe('SettingsStore', () => {
 
     await store.update({
       obsOverlay: { enabled: true, port: 49000 },
-      appearance: { fontSize: 16 },
+      appearance: { fontSize: 26 },
     });
 
-    // Add one platform
     const added = await store.updatePlatforms({
       twitch: 'https://twitch.tv/Shroud',
       youtube: '',
@@ -246,9 +277,8 @@ describe('SettingsStore', () => {
     expect(added.platforms).toEqual({ twitch: 'shroud', youtube: '', x: '' });
     expect(added.obsOverlay.enabled).toBe(true);
     expect(added.obsOverlay.port).toBe(49000);
-    expect(added.appearance.fontSize).toBe(16);
+    expect(added.appearance.fontSize).toBe(26);
 
-    // Add more and edit existing
     const edited = await store.updatePlatforms({
       twitch: '#HasanAbi',
       youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -260,7 +290,6 @@ describe('SettingsStore', () => {
       x: 'jack',
     });
 
-    // Remove Twitch & X, keep YouTube
     const removed = await store.updatePlatforms({
       twitch: '   ',
       youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -283,15 +312,16 @@ describe('SettingsStore', () => {
     const [r1, r2, r3] = await Promise.all([
       store.update({ platforms: { twitch: 'shroud' } }),
       store.update({ obsOverlay: { enabled: true, port: 47999 } }),
-      store.update({ appearance: { fontSize: 17, showTimestamps: false } }),
+      store.update({ appearance: { fontSize: 32, showTimestamps: false } }),
     ]);
 
     expect(r1.platforms.twitch).toBe('shroud');
     expect(r2.obsOverlay.enabled).toBe(true);
     expect(r3).toEqual({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       platforms: { twitch: 'shroud', youtube: '', x: '' },
       obsOverlay: { ...DEFAULT_SETTINGS.obsOverlay, enabled: true, port: 47999 },
-      appearance: { ...DEFAULT_SETTINGS.appearance, fontSize: 17, showTimestamps: false },
+      appearance: { ...DEFAULT_SETTINGS.appearance, fontSize: 32, showTimestamps: false },
     });
 
     const entries = await readdir(workDir);
@@ -306,21 +336,26 @@ describe('SettingsStore', () => {
     const store = new SettingsStore({ filePath });
 
     await store.save({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       platforms: { twitch: 'shroud', youtube: '@NASA', x: 'jack' },
       obsOverlay: {
         enabled: true,
         port: 49999,
-        fontSize: 22,
+        fontSize: 42,
         maxMessages: 100,
         fadeAfterSeconds: 60,
         showTimestamps: true,
         showPlatformBadges: false,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: false, x: false },
       },
       appearance: {
-        fontSize: 20,
+        fontSize: 36,
         showTimestamps: false,
         compactMode: false,
         maxBufferMessages: 2000,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: false, x: false },
       },
     });
 

@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type {
-  AppearanceSettings,
+  AppearanceSettingsPatch,
   AppSettings,
-  ObsOverlaySettings,
+  ObsOverlaySettingsPatch,
   PlatformConfig,
 } from '../../shared/types';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../../shared/validation';
@@ -15,15 +15,22 @@ export interface SettingsStoreOptions {
 
 export interface SettingsPatch {
   platforms?: Partial<PlatformConfig>;
-  obsOverlay?: Partial<ObsOverlaySettings>;
-  appearance?: Partial<AppearanceSettings>;
+  obsOverlay?: ObsOverlaySettingsPatch;
+  appearance?: AppearanceSettingsPatch;
 }
 
 function cloneSettings(settings: AppSettings): AppSettings {
   return {
+    schemaVersion: settings.schemaVersion,
     platforms: { ...settings.platforms },
-    obsOverlay: { ...settings.obsOverlay },
-    appearance: { ...settings.appearance },
+    obsOverlay: {
+      ...settings.obsOverlay,
+      chatBadges: { ...settings.obsOverlay.chatBadges },
+    },
+    appearance: {
+      ...settings.appearance,
+      chatBadges: { ...settings.appearance.chatBadges },
+    },
   };
 }
 
@@ -82,10 +89,35 @@ export class SettingsStore {
 
   async update(patch: SettingsPatch): Promise<AppSettings> {
     return this.enqueue(async () => {
+      const nextObs = mergeDefined(
+        this.current.obsOverlay,
+        patch.obsOverlay
+          ? {
+              ...patch.obsOverlay,
+              chatBadges: mergeDefined(
+                this.current.obsOverlay.chatBadges,
+                patch.obsOverlay.chatBadges,
+              ),
+            }
+          : undefined,
+      );
+      const nextAppearance = mergeDefined(
+        this.current.appearance,
+        patch.appearance
+          ? {
+              ...patch.appearance,
+              chatBadges: mergeDefined(
+                this.current.appearance.chatBadges,
+                patch.appearance.chatBadges,
+              ),
+            }
+          : undefined,
+      );
       const next = sanitizeSettings({
+        schemaVersion: this.current.schemaVersion,
         platforms: mergeDefined(this.current.platforms, patch.platforms),
-        obsOverlay: mergeDefined(this.current.obsOverlay, patch.obsOverlay),
-        appearance: mergeDefined(this.current.appearance, patch.appearance),
+        obsOverlay: nextObs,
+        appearance: nextAppearance,
       });
       await this.writeAtomic(next);
       this.current = next;

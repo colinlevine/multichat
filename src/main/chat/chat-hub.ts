@@ -43,9 +43,16 @@ export interface ChatHubOptions {
 
 function cloneSettings(settings: AppSettings): AppSettings {
   return {
+    schemaVersion: settings.schemaVersion,
     platforms: { ...settings.platforms },
-    obsOverlay: { ...settings.obsOverlay },
-    appearance: { ...settings.appearance },
+    obsOverlay: {
+      ...settings.obsOverlay,
+      chatBadges: { ...settings.obsOverlay.chatBadges },
+    },
+    appearance: {
+      ...settings.appearance,
+      chatBadges: { ...settings.appearance.chatBadges },
+    },
   };
 }
 

@@ -50,11 +50,22 @@ describe('shared validation & normalization', () => {
     expect(hasAtLeastOnePlatform({ twitch: '', youtube: '', x: 'jack' })).toBe(true);
   });
 
-  it('sanitizes partial or malformed persisted settings safely', () => {
+  it('sanitizes partial or malformed persisted settings safely without upper font cap', () => {
     const clean = sanitizeSettings({
+      schemaVersion: 2,
       platforms: { twitch: '  #xQc  ', youtube: 'ludwig', x: '@someone' },
-      obsOverlay: { enabled: true, port: 80, fontSize: 200 },
-      appearance: { fontSize: 2, maxBufferMessages: 99999 },
+      obsOverlay: {
+        enabled: true,
+        port: 80,
+        fontSize: 200,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: true, x: false },
+      },
+      appearance: {
+        fontSize: 2,
+        maxBufferMessages: 99999,
+        chatBadges: { x: false },
+      },
     });
 
     expect(clean.platforms).toEqual(
@@ -62,9 +73,34 @@ describe('shared validation & normalization', () => {
     );
     expect(clean.obsOverlay.enabled).toBe(true);
     expect(clean.obsOverlay.port).toBe(1024);
-    expect(clean.obsOverlay.fontSize).toBe(48);
-    expect(clean.appearance.fontSize).toBe(10);
+    expect(clean.obsOverlay.fontSize).toBe(200);
+    expect(clean.obsOverlay.showChatBadges).toBe(false);
+    expect(clean.obsOverlay.chatBadges).toEqual({ twitch: false, youtube: true, x: false });
+    expect(clean.appearance.fontSize).toBe(8);
     expect(clean.appearance.maxBufferMessages).toBe(5000);
+    expect(clean.appearance.showChatBadges).toBe(true);
+    expect(clean.appearance.chatBadges).toEqual({ twitch: true, youtube: true, x: false });
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('migrates untouched v1 default font sizes (13/16) to 20 while preserving custom sizes', () => {
+    const migrated = sanitizeSettings({
+      platforms: { twitch: 'shroud', youtube: '', x: '' },
+      obsOverlay: { fontSize: 16 },
+      appearance: { fontSize: 13 },
+    });
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.appearance.fontSize).toBe(20);
+    expect(migrated.obsOverlay.fontSize).toBe(20);
+    expect(migrated.appearance.showChatBadges).toBe(true);
+    expect(migrated.obsOverlay.showChatBadges).toBe(true);
+
+    const customV2 = sanitizeSettings({
+      schemaVersion: 2,
+      appearance: { fontSize: 13 },
+      obsOverlay: { fontSize: 16 },
+    });
+    expect(customV2.appearance.fontSize).toBe(13);
+    expect(customV2.obsOverlay.fontSize).toBe(16);
   });
 });

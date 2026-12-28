@@ -33,14 +33,14 @@ if grep -rnE "from ['\"]((\.\./)+main/|electron|node:)" src/renderer/; then
   exit 1
 fi
 
-if grep -rnE "7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com" src/renderer/; then
-  echo "ERROR: Emote API URLs must live strictly in src/main/emotes/" >&2
+if grep -rnE "7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com|gql\.twitch\.tv|api\.ivr\.fi" src/renderer/; then
+  echo "ERROR: Emote and badge API URLs must live strictly in src/main/emotes/ or src/main/badges/" >&2
   exit 1
 fi
 
 if [ -d src/main/obs ]; then
-  if grep -rnE "7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com" src/main/obs/; then
-    echo "ERROR: OBS overlay must not fetch emote APIs directly" >&2
+  if grep -rnE "7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com|gql\.twitch\.tv|api\.ivr\.fi" src/main/obs/; then
+    echo "ERROR: OBS overlay must not fetch emote or badge APIs directly" >&2
     exit 1
   fi
   if grep -rnE "0\.0\.0\.0" src/main/obs/; then

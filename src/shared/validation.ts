@@ -1,27 +1,41 @@
 import type {
   AppearanceSettings,
   AppSettings,
+  ChatBadgeVisibility,
   ObsOverlaySettings,
   PlatformConfig,
   PlatformId,
   PlatformStatus,
 } from './types';
 
+export const CURRENT_SCHEMA_VERSION = 2;
+export const MIN_FONT_SIZE = 8;
+
+export const DEFAULT_CHAT_BADGES: ChatBadgeVisibility = {
+  twitch: true,
+  youtube: true,
+  x: true,
+};
+
 export const DEFAULT_OBS_SETTINGS: ObsOverlaySettings = {
   enabled: false,
   port: 47821,
-  fontSize: 16,
+  fontSize: 20,
   maxMessages: 40,
   fadeAfterSeconds: 0,
   showTimestamps: false,
   showPlatformBadges: true,
+  showChatBadges: true,
+  chatBadges: { ...DEFAULT_CHAT_BADGES },
 };
 
 export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
-  fontSize: 13,
+  fontSize: 20,
   showTimestamps: true,
   compactMode: true,
   maxBufferMessages: 500,
+  showChatBadges: true,
+  chatBadges: { ...DEFAULT_CHAT_BADGES },
 };
 
 export const DEFAULT_PLATFORMS: PlatformConfig = {
@@ -31,9 +45,10 @@ export const DEFAULT_PLATFORMS: PlatformConfig = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  schemaVersion: CURRENT_SCHEMA_VERSION,
   platforms: { ...DEFAULT_PLATFORMS },
-  obsOverlay: { ...DEFAULT_OBS_SETTINGS },
-  appearance: { ...DEFAULT_APPEARANCE_SETTINGS },
+  obsOverlay: { ...DEFAULT_OBS_SETTINGS, chatBadges: { ...DEFAULT_CHAT_BADGES } },
+  appearance: { ...DEFAULT_APPEARANCE_SETTINGS, chatBadges: { ...DEFAULT_CHAT_BADGES } },
 };
 
 export function createIdleStatuses(
@@ -130,12 +145,31 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+function clampMinInt(value: unknown, fallback: number, min: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.round(value));
+}
+
 function asBool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function sanitizeChatBadges(raw: unknown): ChatBadgeVisibility {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    twitch: asBool(obj.twitch, DEFAULT_CHAT_BADGES.twitch),
+    youtube: asBool(obj.youtube, DEFAULT_CHAT_BADGES.youtube),
+    x: asBool(obj.x, DEFAULT_CHAT_BADGES.x),
+  };
+}
+
 export function sanitizeSettings(raw: unknown): AppSettings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawSchemaVersion = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
+  const isLegacyV1 =
+    rawSchemaVersion < CURRENT_SCHEMA_VERSION &&
+    (obj.platforms !== undefined || obj.obsOverlay !== undefined || obj.appearance !== undefined);
+
   const rawPlatforms =
     obj.platforms && typeof obj.platforms === 'object'
       ? (obj.platforms as Partial<PlatformConfig>)
@@ -149,12 +183,17 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       ? (obj.appearance as Record<string, unknown>)
       : {};
 
+  const rawObsFontSize = isLegacyV1 && rawObs.fontSize === 16 ? DEFAULT_OBS_SETTINGS.fontSize : rawObs.fontSize;
+  const rawAppFontSize =
+    isLegacyV1 && rawApp.fontSize === 13 ? DEFAULT_APPEARANCE_SETTINGS.fontSize : rawApp.fontSize;
+
   return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     platforms: normalizePlatforms(rawPlatforms),
     obsOverlay: {
       enabled: asBool(rawObs.enabled, DEFAULT_OBS_SETTINGS.enabled),
       port: clampInt(rawObs.port, DEFAULT_OBS_SETTINGS.port, 1024, 65535),
-      fontSize: clampInt(rawObs.fontSize, DEFAULT_OBS_SETTINGS.fontSize, 10, 48),
+      fontSize: clampMinInt(rawObsFontSize, DEFAULT_OBS_SETTINGS.fontSize, MIN_FONT_SIZE),
       maxMessages: clampInt(rawObs.maxMessages, DEFAULT_OBS_SETTINGS.maxMessages, 5, 200),
       fadeAfterSeconds: clampInt(
         rawObs.fadeAfterSeconds,
@@ -167,9 +206,11 @@ export function sanitizeSettings(raw: unknown): AppSettings {
         rawObs.showPlatformBadges,
         DEFAULT_OBS_SETTINGS.showPlatformBadges,
       ),
+      showChatBadges: asBool(rawObs.showChatBadges, DEFAULT_OBS_SETTINGS.showChatBadges),
+      chatBadges: sanitizeChatBadges(rawObs.chatBadges),
     },
     appearance: {
-      fontSize: clampInt(rawApp.fontSize, DEFAULT_APPEARANCE_SETTINGS.fontSize, 10, 28),
+      fontSize: clampMinInt(rawAppFontSize, DEFAULT_APPEARANCE_SETTINGS.fontSize, MIN_FONT_SIZE),
       showTimestamps: asBool(rawApp.showTimestamps, DEFAULT_APPEARANCE_SETTINGS.showTimestamps),
       compactMode: asBool(rawApp.compactMode, DEFAULT_APPEARANCE_SETTINGS.compactMode),
       maxBufferMessages: clampInt(
@@ -178,6 +219,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
         50,
         5000,
       ),
+      showChatBadges: asBool(rawApp.showChatBadges, DEFAULT_APPEARANCE_SETTINGS.showChatBadges),
+      chatBadges: sanitizeChatBadges(rawApp.chatBadges),
     },
   };
 }

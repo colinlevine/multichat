@@ -20,9 +20,16 @@ export type MessageSegment =
 
 export interface ChatBadge {
   id: string;
+  version?: string;
   label: string;
   iconUrl?: string;
   color?: string;
+}
+
+export interface ChatBadgeVisibility {
+  twitch: boolean;
+  youtube: boolean;
+  x: boolean;
 }
 
 export interface ChatHighlight {
@@ -94,6 +101,8 @@ export interface ObsOverlaySettings {
   fadeAfterSeconds: number;
   showTimestamps: boolean;
   showPlatformBadges: boolean;
+  showChatBadges: boolean;
+  chatBadges: ChatBadgeVisibility;
 }
 
 export interface AppearanceSettings {
@@ -101,9 +110,12 @@ export interface AppearanceSettings {
   showTimestamps: boolean;
   compactMode: boolean;
   maxBufferMessages: number;
+  showChatBadges: boolean;
+  chatBadges: ChatBadgeVisibility;
 }
 
 export interface AppSettings {
+  schemaVersion?: number;
   platforms: PlatformConfig;
   obsOverlay: ObsOverlaySettings;
   appearance: AppearanceSettings;
@@ -148,12 +160,20 @@ export const IPC_CHANNELS = {
   SETTINGS_CHANGED: 'multichat:settings-changed',
 } as const;
 
+export type ObsOverlaySettingsPatch = Partial<Omit<ObsOverlaySettings, 'chatBadges'>> & {
+  chatBadges?: Partial<ChatBadgeVisibility>;
+};
+
+export type AppearanceSettingsPatch = Partial<Omit<AppearanceSettings, 'chatBadges'>> & {
+  chatBadges?: Partial<ChatBadgeVisibility>;
+};
+
 export interface PreloadApi {
   getInitialState(): Promise<InitialAppState>;
   updateSettings(patch: {
     platforms?: Partial<PlatformConfig>;
-    obsOverlay?: Partial<ObsOverlaySettings>;
-    appearance?: Partial<AppearanceSettings>;
+    obsOverlay?: ObsOverlaySettingsPatch;
+    appearance?: AppearanceSettingsPatch;
   }): Promise<{ settings: AppSettings; obsStatus: ObsServerStatus }>;
   updatePlatforms(platforms: PlatformConfig): Promise<AppSettings>;
   openXSignIn(): Promise<void>;
