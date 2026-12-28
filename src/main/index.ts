@@ -1,15 +1,18 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, ipcMain } from 'electron';
-import { IPC_CHANNELS } from '../shared/types';
-import {
-  createIdleStatuses,
-  DEFAULT_SETTINGS,
-  normalizePlatforms,
-  sanitizeSettings,
-} from '../shared/validation';
+import { IPC_CHANNELS, type PlatformConfig } from '../shared/types';
+import { ChatHub } from './chat';
+import type { SettingsPatch } from './config';
 
 let mainWindow: BrowserWindow | null = null;
-let currentSettings = sanitizeSettings(DEFAULT_SETTINGS);
+let chatHub: ChatHub | null = null;
+let isQuitting = false;
+
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -36,46 +39,48 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function registerIpcHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.GET_INITIAL_STATE, () => ({
-    settings: currentSettings,
-    statuses: createIdleStatuses(currentSettings.platforms),
-    messages: [],
-    obsStatus: { running: false, url: null, port: null },
-  }));
-
-  ipcMain.handle(IPC_CHANNELS.UPDATE_SETTINGS, (_event, patch: Record<string, unknown>) => {
-    currentSettings = sanitizeSettings({
-      platforms: { ...currentSettings.platforms, ...(patch.platforms as object | undefined) },
-      obsOverlay: { ...currentSettings.obsOverlay, ...(patch.obsOverlay as object | undefined) },
-      appearance: { ...currentSettings.appearance, ...(patch.appearance as object | undefined) },
-    });
-    return {
-      settings: currentSettings,
-      obsStatus: { running: false, url: null, port: null },
-    };
-  });
-
-  ipcMain.handle(IPC_CHANNELS.UPDATE_PLATFORMS, (_event, platforms) => {
-    currentSettings = { ...currentSettings, platforms: normalizePlatforms(platforms) };
-    return currentSettings;
-  });
-
-  ipcMain.handle(IPC_CHANNELS.OPEN_X_SIGN_IN, () => undefined);
-  ipcMain.handle(IPC_CHANNELS.SIGN_OUT_X, () => undefined);
+function registerIpcHandlers(hub: ChatHub): void {
+  ipcMain.handle(IPC_CHANNELS.GET_INITIAL_STATE, () => hub.getInitialState());
+  ipcMain.handle(IPC_CHANNELS.UPDATE_SETTINGS, (_event, patch: SettingsPatch) =>
+    hub.updateSettings(patch),
+  );
+  ipcMain.handle(IPC_CHANNELS.UPDATE_PLATFORMS, (_event, platforms: PlatformConfig) =>
+    hub.updatePlatforms(platforms),
+  );
+  ipcMain.handle(IPC_CHANNELS.OPEN_X_SIGN_IN, () => hub.openXSignIn());
+  ipcMain.handle(IPC_CHANNELS.SIGN_OUT_X, () => hub.signOutX());
   ipcMain.handle(IPC_CHANNELS.COPY_TO_CLIPBOARD, (_event, text: string) => {
     clipboard.writeText(text);
   });
+
+  hub.onChatMessage((msg) => sendToRenderer(IPC_CHANNELS.CHAT_MESSAGE, msg));
+  hub.onChatDelete((ev) => sendToRenderer(IPC_CHANNELS.CHAT_DELETE, ev));
+  hub.onPlatformStatus((status) => sendToRenderer(IPC_CHANNELS.PLATFORM_STATUS, status));
+  hub.onObsStatus((status) => sendToRenderer(IPC_CHANNELS.OBS_STATUS, status));
+  hub.onSettingsChanged((settings) => sendToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, settings));
 }
 
-app.whenReady().then(() => {
-  registerIpcHandlers();
+app.whenReady().then(async () => {
+  chatHub = new ChatHub({
+    settingsFilePath: join(app.getPath('userData'), 'settings.json'),
+  });
+  registerIpcHandlers(chatHub);
+  await chatHub.start();
   mainWindow = createMainWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createMainWindow();
     }
+  });
+});
+
+app.on('before-quit', (event) => {
+  if (!chatHub || isQuitting) return;
+  event.preventDefault();
+  isQuitting = true;
+  void chatHub.stop().finally(() => {
+    app.quit();
   });
 });
 
