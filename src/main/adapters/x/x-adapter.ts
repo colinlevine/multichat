@@ -15,7 +15,7 @@ import { discoverBroadcastPublicly } from './x-discovery';
 import { ElectronXSessionBridge, type XSessionBridge } from './x-session-bridge';
 
 export const X_AUTH_REQUIRED_DETAIL =
-  'X blocked automatic @handle discovery — paste an x.com/i/broadcasts/... URL instead';
+  'X blocked automatic handle discovery — paste an x.com/i/broadcasts/... URL instead';
 
 export interface XAdapterOptions {
   fetchFn?: FetchLike;

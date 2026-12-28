@@ -34,8 +34,8 @@ npm run package:linux
 ## Platform notes
 
 - **Twitch:** Connects anonymously via IRC over WebSocket (`justinfan`) and reads `room-id` from `ROOMSTATE` to load channel 7TV/BTTV/FFZ emotes and Twitch channel badges (via Twitch public GQL with IVR.fi fallback).
-- **YouTube:** Resolves `@handle`, channel URLs, or direct live video URLs via InnerTube (`youtubei.js`) and polls automatically while waiting for a channel to go live.
-- **X:** Accepts either an `@handle` or a direct `x.com/i/broadcasts/<id>` URL and streams real-time chat from `api.x.com/live-chat` (NDJSON) with zero login required.
+- **YouTube:** Resolves a handle, channel URL, or direct live video URL via InnerTube (`youtubei.js`) and polls automatically while waiting for a channel to go live.
+- **X:** Accepts either a handle or a direct `x.com/i/broadcasts/<id>` URL and streams real-time chat from `api.x.com/live-chat` (NDJSON) with zero login required.
 
 ## Architecture invariants
 

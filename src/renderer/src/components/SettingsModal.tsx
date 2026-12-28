@@ -297,7 +297,7 @@ function SettingsModalBody({
                   type="text"
                   value={youtube}
                   onChange={(e) => setYoutube(e.target.value)}
-                  placeholder="@handle or live URL"
+                  placeholder="handle or live URL"
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -314,7 +314,7 @@ function SettingsModalBody({
                   type="text"
                   value={x}
                   onChange={(e) => setX(e.target.value)}
-                  placeholder="@handle or broadcast URL"
+                  placeholder="handle or broadcast URL"
                   autoComplete="off"
                   spellCheck={false}
                 />

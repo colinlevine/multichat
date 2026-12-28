@@ -71,7 +71,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
               type="text"
               value={youtube}
               onChange={(e) => setYoutube(e.target.value)}
-              placeholder="@handle or live URL"
+              placeholder="handle or live URL"
               autoComplete="off"
               spellCheck={false}
             />
@@ -88,7 +88,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
               type="text"
               value={x}
               onChange={(e) => setX(e.target.value)}
-              placeholder="@handle or broadcast URL"
+              placeholder="handle or broadcast URL"
               autoComplete="off"
               spellCheck={false}
             />
