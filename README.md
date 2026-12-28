@@ -1,6 +1,6 @@
 # multichat
 
-Minimal, Chatterino-inspired cross-platform desktop app that merges real-time read-only live stream chats from **Twitch**, **YouTube**, and **X** into one dark feed — with **7TV**, **BetterTTV**, and **FrankerFaceZ** emotes, chat badge icons, and an optional transparent **OBS Browser Source**.
+Minimal, Chatterino-inspired cross-platform desktop app that merges real-time read-only livestream chats from **Twitch**, **YouTube**, and **X** into one dark feed — with **7TV**, **BetterTTV**, and **FrankerFaceZ** emotes, chat badge icons, and an optional transparent **OBS Browser Source**.
 
 ## Features
 

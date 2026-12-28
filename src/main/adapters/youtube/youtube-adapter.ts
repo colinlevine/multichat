@@ -640,7 +640,7 @@ export class YouTubeAdapter implements PlatformAdapter {
         this.scheduleRecovery(generation);
       } else {
         this.consecutiveErrors = 0;
-        this.emitStatus('waiting_for_live', 'Stream ended; waiting for next live stream');
+        this.emitStatus('waiting_for_live', 'Stream ended; waiting for next livestream');
         this.scheduleTimer(generation, this.pollIntervalMs);
       }
     });

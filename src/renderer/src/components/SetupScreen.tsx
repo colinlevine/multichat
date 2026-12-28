@@ -38,7 +38,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
         <header className="setup-header">
           <h1 className="setup-title">multichat</h1>
           <p className="setup-subtitle">
-            Unified read-only live stream chat for Twitch, YouTube, and X
+            Unified read-only livestream chat for Twitch, YouTube, and X
           </p>
         </header>
 
