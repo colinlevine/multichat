@@ -47,15 +47,17 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     -webkit-font-smoothing: antialiased;
   }
   #chat {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: 100%;
     width: 100%;
     box-sizing: border-box;
     padding: 8px 12px;
     gap: 4px;
-    overflow: hidden;
   }
   .msg-row {
     line-height: 1.38;
