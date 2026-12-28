@@ -391,7 +391,10 @@ describe('overlay-html client DOM rendering & XSS safety', () => {
     expect(ssrHtml).toContain(
       'body.hide-chat-badges-x .msg-row[data-platform="x"] .author-badge',
     );
-    expect(ssrHtml).toContain('position: fixed;\n    left: 0;\n    right: 0;\n    bottom: 0;');
+    expect(ssrHtml).toContain(
+      'position: fixed;\n    top: 0;\n    left: 0;\n    right: 0;\n    bottom: 0;',
+    );
+    expect(ssrHtml).toContain('margin-top: auto;');
 
     const es = mountOverlay(makeSettings());
     expect(document.body.classList.contains('hide-badges')).toBe(false);

@@ -393,7 +393,7 @@ function SettingsModalBody({
                         className="btn btn--primary btn--sm"
                         onClick={() => void handleCopyObsUrl()}
                       >
-                        {copiedUrl ? 'Copied!' : 'Copy URL'}
+                        {copiedUrl ? 'Copied!' : 'Copy'}
                       </button>
                     </div>
                   ) : obsStatus.error ? (

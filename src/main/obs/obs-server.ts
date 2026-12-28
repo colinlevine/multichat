@@ -7,7 +7,7 @@ import type {
   ObsServerStatus,
 } from '../../shared/types';
 import { DEFAULT_OBS_SETTINGS } from '../../shared/validation';
-import { renderOverlayHtml } from './overlay-html';
+import { OVERLAY_VERSION, renderOverlayHtml } from './overlay-html';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const DEFAULT_KEEPALIVE_MS = 15_000;
@@ -352,6 +352,7 @@ export class ObsOverlayServer {
     this.writeToClient(
       res,
       `retry: 2000\n\n${formatSseEvent('init', {
+        overlayVersion: OVERLAY_VERSION,
         settings: this.settings,
         messages: initMessages,
       })}`,

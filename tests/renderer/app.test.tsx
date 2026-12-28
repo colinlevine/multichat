@@ -432,7 +432,7 @@ describe('multichat renderer UI', () => {
       obsOverlay: { enabled: true },
     });
 
-    const copyBtn = screen.getByRole('button', { name: /copy url/i });
+    const copyBtn = screen.getByRole('button', { name: /^copy$/i });
     fireEvent.click(copyBtn);
 
     await waitFor(() => {

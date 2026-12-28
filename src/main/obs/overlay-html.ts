@@ -1,6 +1,8 @@
 import type { ObsOverlaySettings } from '../../shared/types';
 import { DEFAULT_OBS_SETTINGS, MIN_FONT_SIZE } from '../../shared/validation';
 
+export const OVERLAY_VERSION = 2;
+
 function safeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')
@@ -52,8 +54,8 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     overflow: hidden;
     margin: 0;
     padding: 0;
-    width: 100%;
-    height: 100%;
+    width: 100vw;
+    height: 100vh;
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     font-size: var(--font-size);
     color: #f4f4f5;
@@ -61,12 +63,21 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
   }
   #chat {
     position: fixed;
+    top: 0;
     left: 0;
     right: 0;
     bottom: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    justify-content: flex-end;
+    box-sizing: border-box;
+  }
+  #chat-list {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     box-sizing: border-box;
     padding: 8px 12px;
@@ -211,17 +222,33 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
 </style>
 </head>
 <body${bodyClassAttr}>
-<div id="chat" aria-live="polite"></div>
+<div id="chat" aria-live="polite"><div id="chat-list"></div></div>
 <script>
 (function () {
+  var OVERLAY_VERSION = ${OVERLAY_VERSION};
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var chatEl = document.getElementById('chat');
+  var chatListEl = document.getElementById('chat-list') || chatEl;
   var currentSettings = ${initialJson};
   var entries = [];
   var entryById = Object.create(null);
   var eventSource = null;
   var reconnectTimer = null;
   var reconnectDelay = 1000;
+
+  function scrollToBottom() {
+    if (!chatEl) {
+      return;
+    }
+    chatEl.scrollTop = chatEl.scrollHeight;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () {
+        if (chatEl) {
+          chatEl.scrollTop = chatEl.scrollHeight;
+        }
+      });
+    }
+  }
 
   var DEFAULT_AUTHOR_COLORS = {
     twitch: '#bf94ff',
@@ -648,7 +675,7 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     renderSegments(bodyEl, msg.segments, msg.rawText);
     row.appendChild(bodyEl);
 
-    chatEl.appendChild(row);
+    chatListEl.appendChild(row);
 
     var entry = {
       key: key,
@@ -664,6 +691,7 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     entryById[key] = entry;
     trimMessages();
     scheduleFade(entry);
+    scrollToBottom();
   }
 
   function handleDelete(ev) {
@@ -738,6 +766,15 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
       if (!payload) {
         return;
       }
+      if (
+        typeof payload.overlayVersion === 'number' &&
+        payload.overlayVersion !== OVERLAY_VERSION &&
+        typeof window.location !== 'undefined' &&
+        typeof window.location.reload === 'function'
+      ) {
+        window.location.reload();
+        return;
+      }
       clearAllEntries();
       if (payload.settings) {
         applySettings(payload.settings);
@@ -747,6 +784,7 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
           appendMessage(payload.messages[i]);
         }
       }
+      scrollToBottom();
     });
 
     es.addEventListener('message', function (event) {
@@ -767,6 +805,7 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
       var nextSettings = parseEventData(event);
       if (nextSettings) {
         applySettings(nextSettings);
+        scrollToBottom();
       }
     });
 
@@ -777,7 +816,17 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     };
   }
 
+  if (chatListEl) {
+    chatListEl.addEventListener('load', scrollToBottom, true);
+    if (typeof ResizeObserver === 'function') {
+      var ro = new ResizeObserver(scrollToBottom);
+      ro.observe(chatListEl);
+    }
+  }
+  window.addEventListener('resize', scrollToBottom);
+
   applySettings(currentSettings);
+  scrollToBottom();
   connect();
 })();
 </script>

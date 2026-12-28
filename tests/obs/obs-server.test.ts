@@ -284,6 +284,7 @@ describe('ObsOverlayServer', () => {
     const initEv = await client.nextEvent();
     expect(initEv.event).toBe('init');
     expect(initEv.data).toEqual({
+      overlayVersion: expect.any(Number),
       settings: expect.objectContaining({ fontSize: 18, maxMessages: 25 }),
       messages: [initialMsg],
     });
