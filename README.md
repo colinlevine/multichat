@@ -11,22 +11,23 @@ Minimal, Chatterino-inspired cross-platform desktop app that merges real-time re
 
 ## Download & install
 
-Pre-built binaries are published on the [GitHub Releases](https://github.com/colinlevine/multichat/releases) page for Windows, macOS, and Linux:
+Download the latest build from [GitHub Releases](https://github.com/colinlevine/multichat/releases):
 
-- **Windows (`x64`):** Download and run the `.exe` installer (`NSIS`) — or run the standalone portable `.exe` with no installation required. *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
-- **macOS (`Apple Silicon arm64` / `Intel x64`):** Download the `.dmg` for your Mac architecture, open it, and drag **multichat** into **Applications**. *(On unsigned builds, right-click the app → **Open** the first time, or allow it under **System Settings → Privacy & Security**.)*
+- **Windows (`x64`):** [Download installer (.exe)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64-setup.exe) · [Download portable (.exe)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64-portable.exe)
+  Run the installer (or run the portable `.exe` with no installation required). *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
+- **macOS:** [Download Apple Silicon (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-arm64.dmg) · [Download Intel (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-x64.dmg)
+  Open the `.dmg` and drag **multichat** into **Applications**. *(On unsigned builds, right-click the app → **Open** the first time, or allow it under **System Settings → Privacy & Security**.)*
 - **Linux (`x64`):**
-  - **AppImage (any distro):**
+  - **Debian / Ubuntu / Mint (`.deb`)** — installs straight from GitHub and automatically adds `multichat` to `PATH` (`/usr/bin/multichat`) and your app menu:
     ```bash
-    chmod +x multichat-*.AppImage
-    ./multichat-*.AppImage
+    curl -fLo /tmp/multichat.deb https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-amd64.deb && sudo apt install -y /tmp/multichat.deb && rm /tmp/multichat.deb
     ```
-    *(On Ubuntu 22.04+/24.04+, install `libfuse2` if AppImages don't launch.)*
-  - **Debian / Ubuntu / Mint (`.deb`):**
+  - **Any Linux distro (`.AppImage`)** — installs straight from GitHub onto `PATH` (`/usr/local/bin/multichat`):
     ```bash
-    sudo apt install ./multichat_*_amd64.deb
+    curl -fLo /tmp/multichat.AppImage https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-x64.AppImage && sudo install -m 755 /tmp/multichat.AppImage /usr/local/bin/multichat && rm /tmp/multichat.AppImage
     ```
-    Then launch **multichat** from your app menu or run `multichat` in a terminal.
+    *(On Ubuntu 22.04+, install `libfuse2` if AppImages don't launch.)*
+  - Direct downloads: [multichat-linux-amd64.deb](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-amd64.deb) · [multichat-linux-x64.AppImage](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-x64.AppImage)
 
 ## Development & building from source
 
@@ -56,6 +57,15 @@ npm run package:linux
 - **YouTube:** Resolves a handle, channel URL, or direct live video URL via InnerTube (`youtubei.js`) and polls automatically while waiting for a channel to go live.
 - **X:** Accepts either a handle or a direct `x.com/i/broadcasts/<id>` URL and streams real-time chat from `api.x.com/live-chat` (NDJSON) with zero login required.
 
+## Cross-platform releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs `bash scripts/verify.sh` and packages native builds across **Linux** (`AppImage`, `deb`), **Windows** (`nsis`, `portable`), and **macOS** (`dmg`, `zip` for `arm64` and `x64`) on `v*` tags or manual `workflow_dispatch`. Code signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) are optional; unsigned builds work out of the box.
+
+## Current scope
+
+- v1 is a read-only multi-platform chat viewer with a single unified feed (sending messages, Twitch/YouTube OAuth logins, Chatterino split-pane tabs, and 7TV/BTTV/FFZ user badges are out of scope).
+- Windows and macOS installers are built and verified in GitHub Actions rather than cross-compiled on Linux.
+
 ## Architecture invariants
 
 Enforced automatically by [`scripts/verify.sh`](scripts/verify.sh):
@@ -65,12 +75,3 @@ Enforced automatically by [`scripts/verify.sh`](scripts/verify.sh):
 - **Single emote & badge enrichment boundary:** Emote tokenization (`src/main/emotes/`) and Twitch badge resolution (`src/main/badges/`) run once in `ChatHub` (`src/main/chat/chat-hub.ts`) before broadcasting identical pre-enriched messages to both the desktop UI and the OBS overlay.
 - **Loopback-only XSS-safe OBS server:** `src/main/obs/` binds strictly to `127.0.0.1`, stops cleanly when disabled, and renders overlay DOM nodes without `innerHTML`.
 - **Zero native C++ addons:** Pure TypeScript/JS runtime dependencies (`react`, `react-dom`, `ws`, `youtubei.js`) for clean cross-platform `electron-builder` packaging.
-
-## Cross-platform releases
-
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs `bash scripts/verify.sh` and packages native builds across **Linux** (`AppImage`, `deb`), **Windows** (`nsis`, `portable`), and **macOS** (`dmg`, `zip` for `arm64` and `x64`) on `v*` tags or manual `workflow_dispatch`. Code signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) are optional; unsigned builds work out of the box.
-
-## Current scope
-
-- v1 is a read-only multi-platform chat viewer with a single unified feed (sending messages, Twitch/YouTube OAuth logins, Chatterino split-pane tabs, and 7TV/BTTV/FFZ user badges are out of scope).
-- Windows and macOS installers are built and verified in GitHub Actions rather than cross-compiled on Linux.
