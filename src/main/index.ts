@@ -17,10 +17,10 @@ function sendToRenderer(channel: string, payload: unknown): void {
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 460,
-    height: 760,
-    minWidth: 320,
-    minHeight: 420,
+    width: 600,
+    height: 840,
+    minWidth: 420,
+    minHeight: 480,
     backgroundColor: '#111114',
     title: 'multichat',
     autoHideMenuBar: true,
