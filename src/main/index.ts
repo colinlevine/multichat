@@ -22,6 +22,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 420,
     backgroundColor: '#111114',
     title: 'multichat',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -29,6 +30,10 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
     },
   });
+
+  if (process.platform !== 'darwin') {
+    win.removeMenu();
+  }
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL);
