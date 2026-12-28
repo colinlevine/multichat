@@ -265,6 +265,7 @@ export function parseTwitchEmoteSegments(text: string, emotesTag?: string): Mess
 export function parseTwitchBadges(badgesTag?: string): ChatBadge[] {
   if (!badgesTag) return [];
   const badges: ChatBadge[] = [];
+  const seen = new Set<string>();
 
   for (const entry of badgesTag.split(',')) {
     if (!entry) continue;
@@ -272,10 +273,24 @@ export function parseTwitchBadges(badgesTag?: string): ChatBadge[] {
     const id = (slashIdx === -1 ? entry : entry.slice(0, slashIdx)).trim();
     if (!id) continue;
 
+    const version = slashIdx === -1 ? '' : entry.slice(slashIdx + 1).trim();
+    const dedupeKey = `${id}\0${version}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
     const meta = KNOWN_TWITCH_BADGES[id];
     const badge: ChatBadge = meta
-      ? { id, label: meta.label, ...(meta.color ? { color: meta.color } : {}) }
-      : { id, label: id };
+      ? {
+          id,
+          ...(version ? { version } : {}),
+          label: meta.label,
+          ...(meta.color ? { color: meta.color } : {}),
+        }
+      : {
+          id,
+          ...(version ? { version } : {}),
+          label: id,
+        };
     badges.push(badge);
   }
 

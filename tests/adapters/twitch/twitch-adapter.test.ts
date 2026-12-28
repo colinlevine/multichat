@@ -7,6 +7,7 @@ import {
   buildTwitchEmoteUrl,
   formatPong,
   parseIrcLine,
+  parseTwitchBadges,
   parseTwitchEmoteSegments,
   parseTwitchIrcLine,
   unescapeIrcTagValue,
@@ -179,12 +180,12 @@ describe('Twitch IRCv3 parser', () => {
       authorDisplayName: '페이커',
       authorColor: '#FF4500',
       badges: [
-        { id: 'broadcaster', label: 'Broadcaster', color: '#e91916' },
-        { id: 'moderator', label: 'Mod', color: '#00ad03' },
-        { id: 'vip', label: 'VIP', color: '#e005b9' },
-        { id: 'subscriber', label: 'Sub', color: '#9146ff' },
-        { id: 'founder', label: 'Founder', color: '#9146ff' },
-        { id: 'custom_badge', label: 'custom_badge' },
+        { id: 'broadcaster', version: '1', label: 'Broadcaster', color: '#e91916' },
+        { id: 'moderator', version: '1', label: 'Mod', color: '#00ad03' },
+        { id: 'vip', version: '1', label: 'VIP', color: '#e005b9' },
+        { id: 'subscriber', version: '24', label: 'Sub', color: '#9146ff' },
+        { id: 'founder', version: '0', label: 'Founder', color: '#9146ff' },
+        { id: 'custom_badge', version: '2', label: 'custom_badge' },
       ],
       text: 'Kappa GG',
       segments: [
@@ -201,6 +202,48 @@ describe('Twitch IRCv3 parser', () => {
       ],
       timestamp: 1700000123456,
     });
+  });
+
+  it('preserves exact badge versions, omits missing versions, and deduplicates identical id/version pairs', () => {
+    expect(parseTwitchBadges(undefined)).toEqual([]);
+    expect(parseTwitchBadges('')).toEqual([]);
+
+    const badges = parseTwitchBadges(
+      'broadcaster/1,subscriber/2036,nasa-artemis-ii/1,predictions/blue-1,bits/1000,' +
+        'vip,moderator/,custom-no-slash,empty-ver/,' +
+        'broadcaster/1,subscriber/2036,vip/,/1,, ',
+    );
+
+    expect(badges).toEqual([
+      { id: 'broadcaster', version: '1', label: 'Broadcaster', color: '#e91916' },
+      { id: 'subscriber', version: '2036', label: 'Sub', color: '#9146ff' },
+      { id: 'nasa-artemis-ii', version: '1', label: 'nasa-artemis-ii' },
+      { id: 'predictions', version: 'blue-1', label: 'predictions' },
+      { id: 'bits', version: '1000', label: 'Bits', color: '#9146ff' },
+      { id: 'vip', label: 'VIP', color: '#e005b9' },
+      { id: 'moderator', label: 'Mod', color: '#00ad03' },
+      { id: 'custom-no-slash', label: 'custom-no-slash' },
+      { id: 'empty-ver', label: 'empty-ver' },
+    ]);
+
+    for (const badge of badges.slice(5)) {
+      expect('version' in badge).toBe(false);
+    }
+
+    const ev = parseTwitchIrcLine(
+      '@badges=broadcaster/1,subscriber/2036,nasa-artemis-ii/1,predictions/blue-1,bits/1000,turbo;' +
+        'id=msg-badges;tmi-sent-ts=1700000123457 :user!user@user.tmi.twitch.tv PRIVMSG #nasa :liftoff',
+    );
+    expect(ev?.type).toBe('privmsg');
+    if (ev?.type !== 'privmsg') return;
+    expect(ev.message.badges).toEqual([
+      { id: 'broadcaster', version: '1', label: 'Broadcaster', color: '#e91916' },
+      { id: 'subscriber', version: '2036', label: 'Sub', color: '#9146ff' },
+      { id: 'nasa-artemis-ii', version: '1', label: 'nasa-artemis-ii' },
+      { id: 'predictions', version: 'blue-1', label: 'predictions' },
+      { id: 'bits', version: '1000', label: 'Bits', color: '#9146ff' },
+      { id: 'turbo', label: 'Turbo', color: '#8956fb' },
+    ]);
   });
 
   it('unwraps /me CTCP ACTION messages and aligns emote indices against unwrapped text', () => {
