@@ -1,7 +1,249 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ALL_PLATFORMS,
+  type AppearanceSettings,
+  type AppSettings,
+  type ChatDeleteEvent,
+  type ChatMessage,
+  type ObsOverlaySettings,
+  type ObsServerStatus,
+  type PlatformConfig,
+  type PlatformId,
+  type PlatformStatus,
+} from '../../shared/types';
+import {
+  createIdleStatuses,
+  DEFAULT_SETTINGS,
+  hasAtLeastOnePlatform,
+} from '../../shared/validation';
+import { ChatFeed } from './components/ChatFeed';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { SetupScreen } from './components/SetupScreen';
+import { TopBar } from './components/TopBar';
+
+const INITIAL_OBS_STATUS: ObsServerStatus = {
+  running: false,
+  url: null,
+  port: null,
+};
+
+function applyChatDelete(messages: ChatMessage[], ev: ChatDeleteEvent): ChatMessage[] {
+  return messages.filter((msg) => {
+    if (msg.platform !== ev.platform) return true;
+    if (ev.messageId) {
+      return msg.id !== ev.messageId;
+    }
+    if (ev.authorName) {
+      return msg.authorName.toLowerCase() !== ev.authorName.toLowerCase();
+    }
+    return false;
+  });
+}
+
+function clampMessages(messages: ChatMessage[], limit: number): ChatMessage[] {
+  if (messages.length <= limit) return messages;
+  return messages.slice(messages.length - limit);
+}
+
 export function App() {
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [statuses, setStatuses] = useState<Record<PlatformId, PlatformStatus>>(() =>
+    createIdleStatuses(),
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [obsStatus, setObsStatus] = useState<ObsServerStatus>(INITIAL_OBS_STATUS);
+  const [visiblePlatforms, setVisiblePlatforms] = useState<Record<PlatformId, boolean>>({
+    twitch: true,
+    youtube: true,
+    x: true,
+  });
+  const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: SettingsTab }>({
+    open: false,
+    tab: 'channels',
+  });
+
+  const maxBufferRef = useRef(DEFAULT_SETTINGS.appearance.maxBufferMessages);
+  const prevPlatformsRef = useRef<PlatformConfig>(DEFAULT_SETTINGS.platforms);
+
+  const syncSettings = useCallback((nextSettings: AppSettings) => {
+    const prevPlatforms = prevPlatformsRef.current;
+    prevPlatformsRef.current = nextSettings.platforms;
+    maxBufferRef.current = nextSettings.appearance.maxBufferMessages;
+    setSettings(nextSettings);
+    const newlyAdded = ALL_PLATFORMS.filter(
+      (p) => !prevPlatforms[p].trim() && nextSettings.platforms[p].trim().length > 0,
+    );
+    if (newlyAdded.length > 0) {
+      setVisiblePlatforms((prevVis) => {
+        const nextVis = { ...prevVis };
+        for (const p of newlyAdded) {
+          nextVis[p] = true;
+        }
+        return nextVis;
+      });
+    }
+    setMessages((prev) => clampMessages(prev, nextSettings.appearance.maxBufferMessages));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const api = window.multichat;
+
+    const unsubMessage = api.onChatMessage((msg) => {
+      if (cancelled) return;
+      setMessages((prev) => clampMessages([...prev, msg], maxBufferRef.current));
+    });
+
+    const unsubDelete = api.onChatDelete((ev) => {
+      if (cancelled) return;
+      setMessages((prev) => applyChatDelete(prev, ev));
+    });
+
+    const unsubStatus = api.onPlatformStatus((status) => {
+      if (cancelled) return;
+      setStatuses((prev) => ({ ...prev, [status.platform]: status }));
+    });
+
+    const unsubObs = api.onObsStatus((nextObs) => {
+      if (cancelled) return;
+      setObsStatus(nextObs);
+    });
+
+    const unsubSettings = api.onSettingsChanged((nextSettings) => {
+      if (cancelled) return;
+      syncSettings(nextSettings);
+    });
+
+    api
+      .getInitialState()
+      .then((initial) => {
+        if (cancelled) return;
+        prevPlatformsRef.current = initial.settings.platforms;
+        maxBufferRef.current = initial.settings.appearance.maxBufferMessages;
+        setSettings(initial.settings);
+        setStatuses(initial.statuses);
+        setMessages(
+          clampMessages(initial.messages, initial.settings.appearance.maxBufferMessages),
+        );
+        setObsStatus(initial.obsStatus);
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(err instanceof Error ? err.message : 'Failed to initialize multichat');
+      });
+
+    return () => {
+      cancelled = true;
+      unsubMessage();
+      unsubDelete();
+      unsubStatus();
+      unsubObs();
+      unsubSettings();
+    };
+  }, [syncSettings]);
+
+  const handleUpdatePlatforms = useCallback(
+    async (platforms: PlatformConfig) => {
+      const updated = await window.multichat.updatePlatforms(platforms);
+      syncSettings(updated);
+    },
+    [syncSettings],
+  );
+
+  const handleUpdateObs = useCallback(
+    async (patch: Partial<ObsOverlaySettings>) => {
+      const result = await window.multichat.updateSettings({ obsOverlay: patch });
+      syncSettings(result.settings);
+      setObsStatus(result.obsStatus);
+    },
+    [syncSettings],
+  );
+
+  const handleUpdateAppearance = useCallback(
+    async (patch: Partial<AppearanceSettings>) => {
+      const result = await window.multichat.updateSettings({ appearance: patch });
+      syncSettings(result.settings);
+      setObsStatus(result.obsStatus);
+    },
+    [syncSettings],
+  );
+
+  const handleTogglePlatform = useCallback((platform: PlatformId) => {
+    setVisiblePlatforms((prev) => ({ ...prev, [platform]: !prev[platform] }));
+  }, []);
+
+  const handleOpenXSignIn = useCallback(async () => {
+    await window.multichat.openXSignIn();
+  }, []);
+
+  const handleSignOutX = useCallback(async () => {
+    await window.multichat.signOutX();
+  }, []);
+
+  const handleCopyToClipboard = useCallback(async (text: string) => {
+    await window.multichat.copyToClipboard(text);
+  }, []);
+
+  if (loadError) {
+    return (
+      <main className="app-state-screen">
+        <p className="field-error" role="alert">
+          {loadError}
+        </p>
+      </main>
+    );
+  }
+
+  if (!loaded) {
+    return (
+      <main className="app-state-screen">
+        <span>Loading multichat…</span>
+      </main>
+    );
+  }
+
+  if (!hasAtLeastOnePlatform(settings.platforms)) {
+    return (
+      <SetupScreen initialPlatforms={settings.platforms} onSubmit={handleUpdatePlatforms} />
+    );
+  }
+
   return (
-    <main style={{ background: '#111114', color: '#e4e4e7', minHeight: '100vh', padding: 16 }}>
-      <h1>multichat</h1>
-    </main>
+    <div className="app-shell">
+      <TopBar
+        platforms={settings.platforms}
+        statuses={statuses}
+        visiblePlatforms={visiblePlatforms}
+        onTogglePlatform={handleTogglePlatform}
+        onOpenXSignIn={() => void handleOpenXSignIn()}
+        onOpenChannels={() => setSettingsModal({ open: true, tab: 'channels' })}
+        onOpenSettings={() => setSettingsModal({ open: true, tab: 'appearance' })}
+      />
+
+      <ChatFeed
+        messages={messages}
+        visiblePlatforms={visiblePlatforms}
+        configuredPlatforms={settings.platforms}
+        appearance={settings.appearance}
+      />
+
+      <SettingsModal
+        isOpen={settingsModal.open}
+        initialTab={settingsModal.tab}
+        settings={settings}
+        obsStatus={obsStatus}
+        xStatus={statuses.x}
+        onClose={() => setSettingsModal((prev) => ({ ...prev, open: false }))}
+        onSavePlatforms={handleUpdatePlatforms}
+        onUpdateObs={handleUpdateObs}
+        onUpdateAppearance={handleUpdateAppearance}
+        onOpenXSignIn={handleOpenXSignIn}
+        onSignOutX={handleSignOutX}
+        onCopyToClipboard={handleCopyToClipboard}
+      />
+    </div>
   );
 }
