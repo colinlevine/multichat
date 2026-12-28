@@ -3,6 +3,13 @@ import { mkdir, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  BADGE_ENDPOINTS,
+  BadgeEngine,
+  TWITCH_GQL_CHANNEL_BADGES_QUERY,
+  TWITCH_GQL_GLOBAL_BADGES_QUERY,
+  type FetchLike as BadgeFetchLike,
+} from '../../src/main/badges';
 import { ChatHub } from '../../src/main/chat';
 import { SettingsStore } from '../../src/main/config';
 import {
@@ -344,6 +351,81 @@ const FFZ_CHANNEL_42 = {
   },
 };
 
+const NASA_ARTEMIS_BADGE_URL =
+  'https://static-cdn.jtvnw.net/badges/v1/52f0ea34-b35a-4bab-97a0-c7d354a27268/2';
+const CHANNEL_42_SUB_2036_URL =
+  'https://static-cdn.jtvnw.net/badges/v1/channel-42-sub-2036/2';
+
+const TWITCH_GQL_GLOBAL_BADGES = {
+  data: {
+    badges: [
+      {
+        setID: 'nasa-artemis-ii',
+        version: '1',
+        title: 'NASA Artemis II',
+        imageURL: NASA_ARTEMIS_BADGE_URL,
+      },
+    ],
+  },
+};
+
+const TWITCH_GQL_CHANNEL_42_BADGES = {
+  data: {
+    user: {
+      broadcastBadges: [
+        {
+          setID: 'subscriber',
+          version: '2036',
+          title: '3-Year Subscriber',
+          imageURL: CHANNEL_42_SUB_2036_URL,
+        },
+      ],
+    },
+  },
+};
+
+function createMockBadgeFetch(options: {
+  globalPayload?: unknown;
+  channelPayloads?: Record<string, unknown>;
+} = {}): {
+  fetchImpl: BadgeFetchLike;
+  globalCalls: number[];
+  channelCalls: string[];
+} {
+  const globalCalls: number[] = [];
+  const channelCalls: string[] = [];
+
+  const fetchImpl: BadgeFetchLike = async (url, init) => {
+    if (url !== BADGE_ENDPOINTS.twitchGql) {
+      return notFoundJson();
+    }
+    const rawBody = typeof init?.body === 'string' ? init.body : '';
+    const parsed = JSON.parse(rawBody) as {
+      query?: string;
+      variables?: { id?: string };
+    };
+
+    if (parsed.query === TWITCH_GQL_GLOBAL_BADGES_QUERY) {
+      globalCalls.push(Date.now());
+      return okJson(options.globalPayload ?? TWITCH_GQL_GLOBAL_BADGES);
+    }
+
+    if (parsed.query === TWITCH_GQL_CHANNEL_BADGES_QUERY) {
+      const roomId = parsed.variables?.id ?? '';
+      channelCalls.push(roomId);
+      const payload = options.channelPayloads?.[roomId];
+      if (!payload) {
+        return notFoundJson();
+      }
+      return okJson(payload);
+    }
+
+    return notFoundJson();
+  };
+
+  return { fetchImpl, globalCalls, channelCalls };
+}
+
 const activeHubs: ChatHub[] = [];
 const activeSseClients: SseTestClient[] = [];
 const tempDirs: string[] = [];
@@ -359,7 +441,9 @@ async function createTempSettingsPath(): Promise<string> {
 function createTestHarness(opts: {
   settingsFilePath: string;
   fetchImpl?: FetchLike;
+  badgeFetchImpl?: BadgeFetchLike;
   emitIdleOnDisconnect?: boolean;
+  globalEmoteStartTimeoutMs?: number;
 }) {
   const settingsStore = new SettingsStore({ filePath: opts.settingsFilePath });
   const emoteEngine = new EmoteEngine({
@@ -368,6 +452,9 @@ function createTestHarness(opts: {
       createMockEmoteFetch({
         [EMOTE_ENDPOINTS.sevenTvGlobal]: () => okJson(SEVEN_TV_GLOBAL),
       }).fetchImpl,
+  });
+  const badgeEngine = new BadgeEngine({
+    fetchImpl: opts.badgeFetchImpl ?? createMockBadgeFetch().fetchImpl,
   });
   const adapters = {
     twitch: new MockPlatformAdapter('twitch', { emitIdleOnDisconnect: opts.emitIdleOnDisconnect }),
@@ -380,13 +467,17 @@ function createTestHarness(opts: {
   const hub = new ChatHub({
     settingsStore,
     emoteEngine,
+    badgeEngine,
     adapters,
     obsServer,
     obsPortOverride: 0,
+    ...(opts.globalEmoteStartTimeoutMs !== undefined
+      ? { globalEmoteStartTimeoutMs: opts.globalEmoteStartTimeoutMs }
+      : {}),
   });
   activeHubs.push(hub);
 
-  return { hub, settingsStore, emoteEngine, adapters, obsServer };
+  return { hub, settingsStore, emoteEngine, badgeEngine, adapters, obsServer };
 }
 
 afterEach(async () => {
@@ -475,21 +566,38 @@ describe('ChatHub integration', () => {
     ]);
   });
 
-  it('starts cleanly offline even when global emote fetches fail', async () => {
+  it('starts cleanly offline even when global emote and badge fetches fail or hang', async () => {
     const filePath = await createTempSettingsPath();
     const offlineFetch: FetchLike = async () => {
+      throw new Error('ENOTFOUND');
+    };
+    const offlineBadgeFetch: BadgeFetchLike = async () => {
       throw new Error('ENOTFOUND');
     };
 
     const { hub, adapters } = createTestHarness({
       settingsFilePath: filePath,
       fetchImpl: offlineFetch,
+      badgeFetchImpl: offlineBadgeFetch,
     });
 
     const state = await hub.start();
     expect(state.settings).toEqual(DEFAULT_SETTINGS);
     expect(state.obsStatus).toEqual({ running: false, url: null, port: null });
     expect(adapters.twitch.connectCalls).toEqual([]);
+
+    // Also verify a stalled badge fetch cannot hang start() past the bounded startup timeout.
+    const slowFilePath = await createTempSettingsPath();
+    const stalledBadgeFetch: BadgeFetchLike = () => new Promise(() => undefined);
+    const { hub: slowHub } = createTestHarness({
+      settingsFilePath: slowFilePath,
+      badgeFetchImpl: stalledBadgeFetch,
+      globalEmoteStartTimeoutMs: 25,
+    });
+
+    const startedAt = Date.now();
+    await slowHub.start();
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 
   it('performs live platform add/edit/remove diffing without disconnecting untouched platforms', async () => {
@@ -500,11 +608,14 @@ describe('ChatHub integration', () => {
       platforms: { twitch: 'shroud', youtube: '@mkbhd', x: '' },
     });
 
-    const { hub, adapters, emoteEngine } = createTestHarness({
+    const { hub, adapters, emoteEngine, badgeEngine } = createTestHarness({
       settingsFilePath: filePath,
       fetchImpl: createMockEmoteFetch({
         [EMOTE_ENDPOINTS.sevenTvGlobal]: () => okJson(SEVEN_TV_GLOBAL),
         [EMOTE_ENDPOINTS.sevenTvChannel('42')]: () => okJson(SEVEN_TV_CHANNEL_42),
+      }).fetchImpl,
+      badgeFetchImpl: createMockBadgeFetch({
+        channelPayloads: { '42': TWITCH_GQL_CHANNEL_42_BADGES },
       }).fetchImpl,
     });
 
@@ -553,7 +664,7 @@ describe('ChatHub integration', () => {
     expect(adapters.x.connectCalls).toEqual(['streamerx']);
     expect(adapters.x.disconnectCount).toBe(0);
 
-    // Load Twitch channel emotes for shroud, then edit Twitch via updateSettings({ platforms }) -> clears channel emotes & reconnects.
+    // Load Twitch channel emotes & badges for shroud, then edit Twitch via updateSettings({ platforms }) -> clears channel assets & reconnects.
     adapters.twitch.emitStatus({
       platform: 'twitch',
       state: 'connected',
@@ -562,6 +673,7 @@ describe('ChatHub integration', () => {
     });
     await vi.waitFor(() => {
       expect(emoteEngine.getEmote('KEKW')).toBeDefined();
+      expect(badgeEngine.getBadgeAsset('subscriber', '2036')).toBeDefined();
     });
 
     await hub.updateSettings({
@@ -571,6 +683,8 @@ describe('ChatHub integration', () => {
     expect(adapters.twitch.connectCalls).toEqual(['shroud', 'summit1g']);
     expect(emoteEngine.getActiveRoomId()).toBeNull();
     expect(emoteEngine.getEmote('KEKW')).toBeUndefined();
+    expect(badgeEngine.getActiveRoomId()).toBeNull();
+    expect(badgeEngine.getBadgeAsset('subscriber', '2036')).toBeUndefined();
     // X stayed untouched through updateSettings({ platforms: { twitch: ... } })
     expect(adapters.x.disconnectCount).toBe(0);
     expect(adapters.x.connectCalls).toEqual(['streamerx']);
@@ -853,5 +967,165 @@ describe('ChatHub integration', () => {
 
     unsubMsg();
     unsubObs();
+  });
+
+  it('enriches Twitch global and ROOMSTATE channel badges once for both renderer subscribers and OBS SSE while preserving YouTube/X badges', async () => {
+    const filePath = await createTempSettingsPath();
+    const badgeFetch = createMockBadgeFetch({
+      channelPayloads: { '42': TWITCH_GQL_CHANNEL_42_BADGES },
+    });
+
+    const { hub, adapters, badgeEngine } = createTestHarness({
+      settingsFilePath: filePath,
+      badgeFetchImpl: badgeFetch.fetchImpl,
+    });
+
+    await hub.start();
+    expect(badgeFetch.globalCalls).toHaveLength(1);
+    expect(badgeEngine.getBadgeAsset('nasa-artemis-ii', '1')).toEqual({
+      setId: 'nasa-artemis-ii',
+      version: '1',
+      title: 'NASA Artemis II',
+      imageUrl: NASA_ARTEMIS_BADGE_URL,
+    });
+
+    await hub.updatePlatforms({ twitch: 'shroud', youtube: '@mkbhd', x: 'streamerx' });
+
+    const obsEnabled = await hub.updateSettings({
+      obsOverlay: { enabled: true },
+    });
+    expect(obsEnabled.obsStatus.running).toBe(true);
+    const sse = await connectSse(obsEnabled.obsStatus.port as number);
+    activeSseClients.push(sse);
+    const initEvent = await sse.nextEvent();
+    expect(initEvent.event).toBe('init');
+
+    adapters.twitch.emitStatus({
+      platform: 'twitch',
+      state: 'connected',
+      target: 'shroud',
+      twitchRoomId: '42',
+    });
+    // Re-emitting the same twitchRoomId must not duplicate channel badge fetches.
+    adapters.twitch.emitStatus({
+      platform: 'twitch',
+      state: 'connected',
+      target: 'shroud',
+      twitchRoomId: '42',
+    });
+
+    await vi.waitFor(() => {
+      expect(badgeEngine.getBadgeAsset('subscriber', '2036')).toEqual({
+        setId: 'subscriber',
+        version: '2036',
+        title: '3-Year Subscriber',
+        imageUrl: CHANNEL_42_SUB_2036_URL,
+      });
+    });
+    expect(badgeFetch.channelCalls).toEqual(['42']);
+
+    const resolveSpy = vi.spyOn(badgeEngine, 'resolveBadges');
+    const rendererA: ChatMessage[] = [];
+    const rendererB: ChatMessage[] = [];
+    hub.onChatMessage((msg) => rendererA.push(msg));
+    hub.onChatMessage((msg) => rendererB.push(msg));
+
+    // 1. Twitch message with global badge (nasa-artemis-ii/1) and channel badge (subscriber/2036).
+    adapters.twitch.emitMessage(
+      makeRaw({
+        id: 'tw-badge-1',
+        platform: 'twitch',
+        text: 'launch day!',
+        badges: [
+          { id: 'nasa-artemis-ii', version: '1', label: 'nasa-artemis-ii' },
+          { id: 'subscriber', version: '2036', label: 'Subscriber' },
+        ],
+      }),
+    );
+
+    const expectedTwitchBadges = [
+      {
+        id: 'nasa-artemis-ii',
+        version: '1',
+        label: 'NASA Artemis II',
+        iconUrl: NASA_ARTEMIS_BADGE_URL,
+      },
+      {
+        id: 'subscriber',
+        version: '2036',
+        label: '3-Year Subscriber',
+        iconUrl: CHANNEL_42_SUB_2036_URL,
+      },
+    ];
+
+    const sseTwitchEv = await sse.nextEvent();
+    expect(sseTwitchEv.event).toBe('message');
+    const sseTwitchMsg = sseTwitchEv.data as ChatMessage;
+    expect(sseTwitchMsg.id).toBe('tw-badge-1');
+    expect(sseTwitchMsg.badges).toEqual(expectedTwitchBadges);
+    expect(rendererA[0].badges).toEqual(expectedTwitchBadges);
+    expect(rendererB[0].badges).toEqual(expectedTwitchBadges);
+
+    // 2. YouTube message with member iconUrl + moderator role badge passes through intact.
+    const ytBadges = [
+      {
+        id: 'member',
+        label: 'Member (2 years)',
+        iconUrl: 'https://yt3.ggpht.com/yt-member-badge=s32-c-k',
+      },
+      { id: 'moderator', label: 'Moderator', color: '#5e84f1' },
+    ];
+    adapters.youtube.emitMessage(
+      makeRaw({
+        id: 'yt-badge-1',
+        platform: 'youtube',
+        text: 'yt hello',
+        badges: ytBadges,
+      }),
+    );
+
+    const sseYtEv = await sse.nextEvent();
+    expect(sseYtEv.event).toBe('message');
+    const sseYtMsg = sseYtEv.data as ChatMessage;
+    expect(sseYtMsg.id).toBe('yt-badge-1');
+    expect(sseYtMsg.badges).toEqual(ytBadges);
+    expect(rendererA[1].badges).toEqual(ytBadges);
+    expect(rendererB[1].badges).toEqual(ytBadges);
+
+    // 3. X message with verified + moderator badges passes through intact.
+    const xBadges = [
+      { id: 'verified', label: 'Verified' },
+      { id: 'moderator', label: 'Mod' },
+    ];
+    adapters.x.emitMessage(
+      makeRaw({
+        id: 'x-badge-1',
+        platform: 'x',
+        text: 'x hello',
+        badges: xBadges,
+      }),
+    );
+
+    const sseXEv = await sse.nextEvent();
+    expect(sseXEv.event).toBe('message');
+    const sseXMsg = sseXEv.data as ChatMessage;
+    expect(sseXMsg.id).toBe('x-badge-1');
+    expect(sseXMsg.badges).toEqual(xBadges);
+    expect(rendererA[2].badges).toEqual(xBadges);
+    expect(rendererB[2].badges).toEqual(xBadges);
+
+    // Each incoming message was enriched once before ring buffer, renderer IPC, and OBS SSE fan-out.
+    expect(resolveSpy).toHaveBeenCalledTimes(3);
+    expect(hub.getInitialState().messages.map((m) => m.badges)).toEqual([
+      expectedTwitchBadges,
+      ytBadges,
+      xBadges,
+    ]);
+
+    // Removing Twitch clears channel badges while keeping global badges available.
+    await hub.updatePlatforms({ twitch: '', youtube: '@mkbhd', x: 'streamerx' });
+    expect(badgeEngine.getActiveRoomId()).toBeNull();
+    expect(badgeEngine.getBadgeAsset('subscriber', '2036')).toBeUndefined();
+    expect(badgeEngine.getBadgeAsset('nasa-artemis-ii', '1')?.title).toBe('NASA Artemis II');
   });
 });

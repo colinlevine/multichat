@@ -17,6 +17,7 @@ import { createIdleStatuses, DEFAULT_PLATFORMS } from '../../shared/validation';
 import { TwitchAdapter } from '../adapters/twitch';
 import { XAdapter } from '../adapters/x';
 import { YouTubeAdapter } from '../adapters/youtube';
+import { BadgeEngine } from '../badges';
 import { SettingsStore, type SettingsPatch } from '../config';
 import { EmoteEngine } from '../emotes';
 import { ObsOverlayServer } from '../obs';
@@ -33,11 +34,12 @@ export interface ChatHubOptions {
   settingsStore?: SettingsStore;
   settingsFilePath?: string;
   emoteEngine?: EmoteEngine;
+  badgeEngine?: BadgeEngine;
   adapters?: Partial<ChatHubAdapters>;
   obsServer?: ObsOverlayServer;
   /** Optional port override for ObsOverlayServer (useful in tests to force ephemeral port 0). */
   obsPortOverride?: number;
-  /** Maximum time start() waits for global emotes before proceeding in the background. */
+  /** Maximum time start() waits for global emotes and badges before proceeding in the background. */
   globalEmoteStartTimeoutMs?: number;
 }
 
@@ -73,6 +75,7 @@ function areObsStatusesEqual(a: ObsServerStatus, b: ObsServerStatus): boolean {
 export class ChatHub {
   private readonly settingsStore: SettingsStore;
   private readonly emoteEngine: EmoteEngine;
+  private readonly badgeEngine: BadgeEngine;
   private readonly adapters: Record<PlatformId, PlatformAdapter>;
   private readonly obsServer: ObsOverlayServer;
   private readonly obsPortOverride: number | undefined;
@@ -102,6 +105,7 @@ export class ChatHub {
         filePath: options.settingsFilePath ?? join(process.cwd(), 'multichat-settings.json'),
       });
     this.emoteEngine = options.emoteEngine ?? new EmoteEngine();
+    this.badgeEngine = options.badgeEngine ?? new BadgeEngine();
     this.adapters = {
       twitch: options.adapters?.twitch ?? new TwitchAdapter(),
       youtube: options.adapters?.youtube ?? new YouTubeAdapter(),
@@ -134,7 +138,7 @@ export class ChatHub {
       this.statuses = createIdleStatuses(loaded.platforms);
       this.trimMessages();
 
-      await this.loadGlobalEmotesSafely();
+      await this.loadGlobalAssetsSafely();
       await this.applyObsSettings();
       await this.reconcilePlatforms(loaded.platforms);
 
@@ -200,7 +204,7 @@ export class ChatHub {
       this.started = false;
       this.detachAdapterListeners();
       this.activePlatforms = { ...DEFAULT_PLATFORMS };
-      this.clearTwitchChannelEmotes();
+      this.clearTwitchChannelAssets();
 
       await Promise.allSettled(
         ALL_PLATFORMS.map((platform) => this.adapters[platform].disconnect()),
@@ -284,8 +288,11 @@ export class ChatHub {
     }
   }
 
-  private async loadGlobalEmotesSafely(): Promise<void> {
-    const loadPromise = this.emoteEngine.loadGlobal().catch(() => undefined);
+  private async loadGlobalAssetsSafely(): Promise<void> {
+    const loadPromise = Promise.all([
+      this.emoteEngine.loadGlobal().catch(() => undefined),
+      this.badgeEngine.loadGlobal().catch(() => undefined),
+    ]).then(() => undefined);
     if (this.globalEmoteStartTimeoutMs <= 0) {
       return;
     }
@@ -348,7 +355,7 @@ export class ChatHub {
     if (!nextTarget) {
       this.activePlatforms[platform] = '';
       if (platform === 'twitch') {
-        this.clearTwitchChannelEmotes();
+        this.clearTwitchChannelAssets();
       }
       try {
         await adapter.disconnect();
@@ -361,7 +368,7 @@ export class ChatHub {
 
     if (prevTarget) {
       if (platform === 'twitch') {
-        this.clearTwitchChannelEmotes();
+        this.clearTwitchChannelAssets();
       }
       try {
         await adapter.disconnect();
@@ -384,9 +391,10 @@ export class ChatHub {
     }
   }
 
-  private clearTwitchChannelEmotes(): void {
+  private clearTwitchChannelAssets(): void {
     this.lastLoadedTwitchRoomId = null;
     this.emoteEngine.clearChannel();
+    this.badgeEngine.clearChannel();
   }
 
   private handlePlatformStatus(status: PlatformStatus): void {
@@ -401,6 +409,7 @@ export class ChatHub {
       const roomId = status.twitchRoomId;
       this.lastLoadedTwitchRoomId = roomId;
       void this.emoteEngine.loadTwitchChannel(roomId).catch(() => undefined);
+      void this.badgeEngine.loadTwitchChannel(roomId).catch(() => undefined);
     }
   }
 
@@ -425,6 +434,7 @@ export class ChatHub {
   }
 
   private handleRawMessage(raw: RawPlatformMessage): void {
+    const badges = this.badgeEngine.resolveBadges(raw.platform, raw.badges);
     const segments = this.emoteEngine.tokenize(raw);
     const message: ChatMessage = {
       id: raw.id,
@@ -432,7 +442,7 @@ export class ChatHub {
       authorName: raw.authorName,
       authorDisplayName: raw.authorDisplayName,
       ...(raw.authorColor !== undefined ? { authorColor: raw.authorColor } : {}),
-      badges: raw.badges,
+      badges,
       segments,
       rawText: raw.text,
       timestamp: raw.timestamp,
