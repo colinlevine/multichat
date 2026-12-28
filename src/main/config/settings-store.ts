@@ -1,0 +1,141 @@
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import type {
+  AppearanceSettings,
+  AppSettings,
+  ObsOverlaySettings,
+  PlatformConfig,
+} from '../../shared/types';
+import { DEFAULT_SETTINGS, sanitizeSettings } from '../../shared/validation';
+
+export interface SettingsStoreOptions {
+  filePath: string;
+}
+
+export interface SettingsPatch {
+  platforms?: Partial<PlatformConfig>;
+  obsOverlay?: Partial<ObsOverlaySettings>;
+  appearance?: Partial<AppearanceSettings>;
+}
+
+function cloneSettings(settings: AppSettings): AppSettings {
+  return {
+    platforms: { ...settings.platforms },
+    obsOverlay: { ...settings.obsOverlay },
+    appearance: { ...settings.appearance },
+  };
+}
+
+function mergeDefined<T extends object>(base: T, patch?: Partial<T>): T {
+  if (!patch) {
+    return { ...base };
+  }
+  const merged: T = { ...base };
+  for (const key of Object.keys(patch) as Array<keyof T>) {
+    const value = patch[key];
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+export class SettingsStore {
+  readonly filePath: string;
+  private current: AppSettings = sanitizeSettings(DEFAULT_SETTINGS);
+  private opQueue: Promise<void> = Promise.resolve();
+
+  constructor(options: SettingsStoreOptions) {
+    this.filePath = options.filePath;
+  }
+
+  get(): AppSettings {
+    return cloneSettings(this.current);
+  }
+
+  async load(): Promise<AppSettings> {
+    return this.enqueue(async () => {
+      try {
+        const raw = await readFile(this.filePath, 'utf8');
+        const parsed: unknown = JSON.parse(raw);
+        const sanitized =
+          parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? sanitizeSettings(parsed)
+            : sanitizeSettings(DEFAULT_SETTINGS);
+        this.current = sanitized;
+      } catch {
+        this.current = sanitizeSettings(DEFAULT_SETTINGS);
+      }
+      return cloneSettings(this.current);
+    });
+  }
+
+  async save(settings: AppSettings): Promise<AppSettings> {
+    return this.enqueue(async () => {
+      const sanitized = sanitizeSettings(settings);
+      await this.writeAtomic(sanitized);
+      this.current = sanitized;
+      return cloneSettings(this.current);
+    });
+  }
+
+  async update(patch: SettingsPatch): Promise<AppSettings> {
+    return this.enqueue(async () => {
+      const next = sanitizeSettings({
+        platforms: mergeDefined(this.current.platforms, patch.platforms),
+        obsOverlay: mergeDefined(this.current.obsOverlay, patch.obsOverlay),
+        appearance: mergeDefined(this.current.appearance, patch.appearance),
+      });
+      await this.writeAtomic(next);
+      this.current = next;
+      return cloneSettings(this.current);
+    });
+  }
+
+  async updatePlatforms(platforms: PlatformConfig): Promise<AppSettings> {
+    return this.enqueue(async () => {
+      const next = sanitizeSettings({
+        ...this.current,
+        platforms,
+      });
+      await this.writeAtomic(next);
+      this.current = next;
+      return cloneSettings(this.current);
+    });
+  }
+
+  async reset(): Promise<AppSettings> {
+    return this.enqueue(async () => {
+      const defaults = sanitizeSettings(DEFAULT_SETTINGS);
+      await this.writeAtomic(defaults);
+      this.current = defaults;
+      return cloneSettings(this.current);
+    });
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.opQueue.then(operation, operation);
+    this.opQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async writeAtomic(settings: AppSettings): Promise<void> {
+    const parentDir = dirname(this.filePath);
+    await mkdir(parentDir, { recursive: true });
+    const suffix = `${process.pid}.${Date.now()}.${randomBytes(6).toString('hex')}.tmp`;
+    const tmpPath = `${this.filePath}.${suffix}`;
+    const payload = `${JSON.stringify(settings, null, 2)}\n`;
+
+    try {
+      await writeFile(tmpPath, payload, 'utf8');
+      await rename(tmpPath, this.filePath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+}
