@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prefer nvm Node 22 if available and current node is older than 22
-if [ -x "/home/colin/.nvm/versions/node/v22.18.0/bin/node" ]; then
-  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-  if [ "$NODE_MAJOR" -lt 22 ]; then
-    export PATH="/home/colin/.nvm/versions/node/v22.18.0/bin:$PATH"
+# Prefer an installed nvm Node >= 22 if the default node on PATH is older than 22
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  NVM_ROOT="${NVM_DIR:-$HOME/.nvm}"
+  if [ -d "$NVM_ROOT/versions/node" ]; then
+    BEST_NODE_DIR="$(find "$NVM_ROOT/versions/node" -maxdepth 1 -mindepth 1 -type d \( -name 'v2[2-9].*' -o -name 'v[3-9][0-9].*' \) 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [ -n "$BEST_NODE_DIR" ] && [ -x "$BEST_NODE_DIR/bin/node" ]; then
+      export PATH="$BEST_NODE_DIR/bin:$PATH"
+    fi
   fi
 fi
 

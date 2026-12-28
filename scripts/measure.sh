@@ -6,10 +6,14 @@ if [ "${1:-}" = "--check" ]; then
   CHECK_MODE=1
 fi
 
-if [ -x "/home/colin/.nvm/versions/node/v22.18.0/bin/node" ]; then
-  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-  if [ "$NODE_MAJOR" -lt 22 ]; then
-    export PATH="/home/colin/.nvm/versions/node/v22.18.0/bin:$PATH"
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  NVM_ROOT="${NVM_DIR:-$HOME/.nvm}"
+  if [ -d "$NVM_ROOT/versions/node" ]; then
+    BEST_NODE_DIR="$(find "$NVM_ROOT/versions/node" -maxdepth 1 -mindepth 1 -type d \( -name 'v2[2-9].*' -o -name 'v[3-9][0-9].*' \) 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [ -n "$BEST_NODE_DIR" ] && [ -x "$BEST_NODE_DIR/bin/node" ]; then
+      export PATH="$BEST_NODE_DIR/bin:$PATH"
+    fi
   fi
 fi
 
