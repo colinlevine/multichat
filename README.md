@@ -9,7 +9,26 @@ Minimal, Chatterino-inspired cross-platform desktop app that merges real-time re
 - **Emotes & chat badges:** Native Twitch emotes, YouTube custom emojis, global + channel **7TV** (including zero-width stacking), **BetterTTV**, and **FrankerFaceZ** emotes, plus real **Twitch** global/channel badges (subscriber tiers, bits, event badges), **YouTube** member/role badges, and **X** badges — with independent per-platform badge toggles.
 - **Optional OBS Browser Source:** Off by default. Enable in **Settings → OBS Browser Source** to start a loopback-only (`127.0.0.1`) transparent overlay server and copy its URL (`http://127.0.0.1:47821/overlay`) directly into OBS Studio, with live font size, fade timer, timestamp, and badge controls over SSE.
 
-## Quick start
+## Download & install
+
+Pre-built binaries are published on the [GitHub Releases](https://github.com/colinlevine/multichat/releases) page for Windows, macOS, and Linux:
+
+- **Windows (`x64`):** Download and run the `.exe` installer (`NSIS`) — or run the standalone portable `.exe` with no installation required. *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
+- **macOS (`Apple Silicon arm64` / `Intel x64`):** Download the `.dmg` for your Mac architecture, open it, and drag **multichat** into **Applications**. *(On unsigned builds, right-click the app → **Open** the first time, or allow it under **System Settings → Privacy & Security**.)*
+- **Linux (`x64`):**
+  - **AppImage (any distro):**
+    ```bash
+    chmod +x multichat-*.AppImage
+    ./multichat-*.AppImage
+    ```
+    *(On Ubuntu 22.04+/24.04+, install `libfuse2` if AppImages don't launch.)*
+  - **Debian / Ubuntu / Mint (`.deb`):**
+    ```bash
+    sudo apt install ./multichat_*_amd64.deb
+    ```
+    Then launch **multichat** from your app menu or run `multichat` in a terminal.
+
+## Development & building from source
 
 Requires **Node.js `>= 22.12.0`** (`.nvmrc` is pinned to `22`).
 

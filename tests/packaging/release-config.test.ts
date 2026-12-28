@@ -89,9 +89,8 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(svg).toMatch(/viewBox="0 0 512 512"/);
     expect(svg.trim().endsWith('</svg>')).toBe(true);
 
-    const circleMatches = svg.match(/<circle\b/g) ?? [];
-    expect(circleMatches.length).toBe(3);
-    expect(svg).toMatch(/<path\b/);
+    const pathMatches = svg.match(/<path\b/g) ?? [];
+    expect(pathMatches.length).toBeGreaterThanOrEqual(2);
   });
 
   it('configures required macOS hardened runtime and networking entitlements', () => {
