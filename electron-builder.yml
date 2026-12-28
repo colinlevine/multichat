@@ -5,6 +5,7 @@ directories:
   output: dist_electron
 files:
   - out/**/*
+  - build/icon.png
   - package.json
 asar: true
 npmRebuild: false

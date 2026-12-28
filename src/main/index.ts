@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, ipcMain } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage } from 'electron';
 import { IPC_CHANNELS, type PlatformConfig } from '../shared/types';
 import { ChatHub } from './chat';
 import type { SettingsPatch } from './config';
@@ -15,6 +15,39 @@ function sendToRenderer(channel: string, payload: unknown): void {
   }
 }
 
+function configureApplicationMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: app.name,
+        submenu: [{ role: 'hide' }, { role: 'close' }, { type: 'separator' }, { role: 'quit' }],
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+    ]),
+  );
+}
+
+function loadAppIcon() {
+  const icon = nativeImage.createFromPath(join(__dirname, '../../build/icon.png'));
+  return icon.isEmpty() ? undefined : icon;
+}
+
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 600,
@@ -23,6 +56,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 480,
     backgroundColor: '#111114',
     title: 'multichat',
+    icon: loadAppIcon(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -91,6 +125,7 @@ function registerIpcHandlers(hub: ChatHub): void {
 }
 
 app.whenReady().then(async () => {
+  configureApplicationMenu();
   chatHub = new ChatHub({
     settingsFilePath: join(app.getPath('userData'), 'settings.json'),
   });
