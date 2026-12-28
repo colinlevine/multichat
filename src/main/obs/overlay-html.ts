@@ -1,5 +1,5 @@
 import type { ObsOverlaySettings } from '../../shared/types';
-import { DEFAULT_OBS_SETTINGS } from '../../shared/validation';
+import { DEFAULT_OBS_SETTINGS, MIN_FONT_SIZE } from '../../shared/validation';
 
 function safeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
@@ -13,14 +13,27 @@ function safeJsonForScript(value: unknown): string {
 export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_OBS_SETTINGS): string {
   const initialJson = safeJsonForScript(initialSettings);
   const initialFontSize = Number.isFinite(initialSettings.fontSize)
-    ? Math.max(10, Math.min(48, Math.round(initialSettings.fontSize)))
+    ? Math.max(MIN_FONT_SIZE, Math.round(initialSettings.fontSize))
     : DEFAULT_OBS_SETTINGS.fontSize;
+  const chatBadges = initialSettings.chatBadges;
   const bodyClasses: string[] = [];
   if (!initialSettings.showTimestamps) {
     bodyClasses.push('hide-timestamps');
   }
   if (!initialSettings.showPlatformBadges) {
     bodyClasses.push('hide-badges');
+  }
+  if (initialSettings.showChatBadges === false) {
+    bodyClasses.push('hide-chat-badges');
+  }
+  if (chatBadges?.twitch === false) {
+    bodyClasses.push('hide-chat-badges-twitch');
+  }
+  if (chatBadges?.youtube === false) {
+    bodyClasses.push('hide-chat-badges-youtube');
+  }
+  if (chatBadges?.x === false) {
+    bodyClasses.push('hide-chat-badges-x');
   }
   const bodyClassAttr = bodyClasses.length > 0 ? ` class="${bodyClasses.join(' ')}"` : '';
 
@@ -115,10 +128,29 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     display: none;
   }
   .author-badge {
-    height: 1em;
+    height: 1.12em;
     width: auto;
-    vertical-align: -0.14em;
+    vertical-align: -0.16em;
     margin-right: 4px;
+  }
+  .author-badge-svg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.12em;
+    flex-shrink: 0;
+  }
+  .author-badge-svg svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
+  }
+  body.hide-chat-badges .author-badge,
+  body.hide-chat-badges-twitch .msg-row[data-platform="twitch"] .author-badge,
+  body.hide-chat-badges-youtube .msg-row[data-platform="youtube"] .author-badge,
+  body.hide-chat-badges-x .msg-row[data-platform="x"] .author-badge {
+    display: none;
   }
   .highlight-amount {
     display: inline-block;
@@ -255,6 +287,110 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
       }));
     }
     wrap.appendChild(svg);
+    return wrap;
+  }
+
+  function createRoleBadgeSvg(id, color) {
+    var svg = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    if (id === 'owner') {
+      var ownerFill = isSafeColor(color) ? color.trim() : '#ffd600';
+      svg.appendChild(svgEl('path', {
+        fill: ownerFill,
+        d: 'M3 18h18v2H3v-2zm0-2L5 7l4.5 4L12 5l2.5 6L19 7l2 9H3z'
+      }));
+      return { svg: svg, defaultLabel: 'Owner' };
+    }
+    if (id === 'moderator') {
+      var modFill = isSafeColor(color) ? color.trim() : '#5e84f1';
+      svg.appendChild(svgEl('path', {
+        fill: modFill,
+        d: 'M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z'
+      }));
+      return { svg: svg, defaultLabel: 'Moderator' };
+    }
+    if (id === 'member') {
+      var memberFill = isSafeColor(color) ? color.trim() : '#2ba640';
+      svg.appendChild(svgEl('path', {
+        fill: memberFill,
+        d: 'M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5z'
+      }));
+      return { svg: svg, defaultLabel: 'Member' };
+    }
+    if (id === 'verified') {
+      var verifiedFill = isSafeColor(color) ? color.trim() : '#d4d4d8';
+      svg.appendChild(svgEl('circle', {
+        cx: '12',
+        cy: '12',
+        r: '10',
+        fill: verifiedFill
+      }));
+      svg.appendChild(svgEl('path', {
+        fill: '#18181b',
+        d: 'M9.8 16.2L6.2 12.6l1.4-1.4 2.2 2.2 6.6-6.6 1.4 1.4-8 8z'
+      }));
+      return { svg: svg, defaultLabel: 'Verified' };
+    }
+    if (id === 'x-verified') {
+      var xVerifiedFill = isSafeColor(color) ? color.trim() : '#1d9bf0';
+      svg.appendChild(svgEl('path', {
+        fill: xVerifiedFill,
+        d: 'M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z'
+      }));
+      svg.appendChild(svgEl('path', {
+        fill: '#ffffff',
+        d: 'M10.54 16.2L6.8 12.46l1.42-1.42 2.32 2.32 5.24-5.24 1.42 1.42-6.66 6.66z'
+      }));
+      return { svg: svg, defaultLabel: 'Verified' };
+    }
+    if (id === 'x-moderator') {
+      var xModFill = isSafeColor(color) ? color.trim() : '#00ba7c';
+      svg.appendChild(svgEl('path', {
+        fill: xModFill,
+        d: 'M12 2L4 5.5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11v-6L12 2z'
+      }));
+      svg.appendChild(svgEl('path', {
+        fill: '#ffffff',
+        d: 'M10.5 15.2l-2.7-2.7 1.2-1.2 1.5 1.5 4.5-4.5 1.2 1.2-5.7 5.7z'
+      }));
+      return { svg: svg, defaultLabel: 'Moderator' };
+    }
+    return null;
+  }
+
+  function createAuthorBadge(badge) {
+    if (!badge || typeof badge !== 'object') {
+      return null;
+    }
+    var id = typeof badge.id === 'string' ? badge.id : '';
+    var rawLabel = typeof badge.label === 'string' ? badge.label.trim() : '';
+
+    if (isSafeUrl(badge.iconUrl)) {
+      var badgeImg = document.createElement('img');
+      badgeImg.className = 'author-badge';
+      badgeImg.src = badge.iconUrl;
+      badgeImg.alt = rawLabel;
+      badgeImg.title = rawLabel;
+      badgeImg.decoding = 'async';
+      if (id) {
+        badgeImg.setAttribute('data-badge-id', id);
+      }
+      return badgeImg;
+    }
+
+    var roleSvg = createRoleBadgeSvg(id, badge.color);
+    if (!roleSvg) {
+      return null;
+    }
+
+    var wrap = document.createElement('span');
+    wrap.className = 'author-badge author-badge-svg';
+    if (id) {
+      wrap.setAttribute('data-badge-id', id);
+    }
+    var ariaLabel = rawLabel || roleSvg.defaultLabel;
+    wrap.title = ariaLabel;
+    wrap.setAttribute('aria-label', ariaLabel);
+    wrap.appendChild(roleSvg.svg);
     return wrap;
   }
 
@@ -415,11 +551,25 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
     if (!next || typeof next !== 'object') {
       return;
     }
-    currentSettings = Object.assign({}, currentSettings, next);
-    var fontSize = Math.max(10, Math.min(48, Number(currentSettings.fontSize) || 16));
+    var mergedChatBadges = Object.assign(
+      { twitch: true, youtube: true, x: true },
+      currentSettings && currentSettings.chatBadges && typeof currentSettings.chatBadges === 'object'
+        ? currentSettings.chatBadges
+        : {},
+      next.chatBadges && typeof next.chatBadges === 'object' ? next.chatBadges : {}
+    );
+    currentSettings = Object.assign({}, currentSettings, next, {
+      chatBadges: mergedChatBadges
+    });
+    var parsedFont = Number(currentSettings.fontSize);
+    var fontSize = Math.max(8, Math.round(isFinite(parsedFont) && parsedFont > 0 ? parsedFont : 20));
     document.documentElement.style.setProperty('--font-size', fontSize + 'px');
     document.body.classList.toggle('hide-timestamps', !currentSettings.showTimestamps);
     document.body.classList.toggle('hide-badges', !currentSettings.showPlatformBadges);
+    document.body.classList.toggle('hide-chat-badges', currentSettings.showChatBadges === false);
+    document.body.classList.toggle('hide-chat-badges-twitch', mergedChatBadges.twitch === false);
+    document.body.classList.toggle('hide-chat-badges-youtube', mergedChatBadges.youtube === false);
+    document.body.classList.toggle('hide-chat-badges-x', mergedChatBadges.x === false);
     trimMessages();
     for (var i = 0; i < entries.length; i += 1) {
       scheduleFade(entries[i]);
@@ -462,14 +612,9 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
 
     if (Array.isArray(msg.badges)) {
       for (var b = 0; b < msg.badges.length; b += 1) {
-        var badge = msg.badges[b];
-        if (badge && isSafeUrl(badge.iconUrl)) {
-          var badgeImg = document.createElement('img');
-          badgeImg.className = 'author-badge';
-          badgeImg.src = badge.iconUrl;
-          badgeImg.alt = typeof badge.label === 'string' ? badge.label : '';
-          badgeImg.title = typeof badge.label === 'string' ? badge.label : '';
-          row.appendChild(badgeImg);
+        var badgeEl = createAuthorBadge(msg.badges[b]);
+        if (badgeEl) {
+          row.appendChild(badgeEl);
         }
       }
     }

@@ -249,4 +249,223 @@ describe('overlay-html client DOM rendering & XSS safety', () => {
     vi.advanceTimersByTime(450);
     expect(document.querySelector('[data-msg-id="fade-1"]')).toBeNull();
   });
+
+  it('renders Twitch iconUrl badges, YouTube/X inline SVG role icons, and skips unknown raw slugs', () => {
+    const es = mountOverlay(makeSettings());
+
+    // Twitch message with resolved iconUrl badges + an unresolved unknown slug + unsafe javascript: iconUrl
+    es.emit(
+      'message',
+      makeMessage({
+        id: 'tw-badges-1',
+        platform: 'twitch',
+        authorName: 'astronaut',
+        authorDisplayName: 'Astronaut',
+        badges: [
+          {
+            id: 'nasa-artemis-ii',
+            version: '1',
+            label: 'NASA Artemis II',
+            iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/52f0ea34-b35a-4bab-97a0-c7d354a27268/2',
+          },
+          {
+            id: 'subscriber',
+            version: '2036',
+            label: '3-Year Subscriber',
+            iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/custom-sub-2036/2',
+          },
+          {
+            id: 'unknown-raw-slug',
+            label: 'unknown-raw-slug',
+          },
+          {
+            id: 'evil-badge',
+            label: 'Evil',
+            iconUrl: 'javascript:alert(1)',
+          },
+        ],
+        rawText: 'liftoff!',
+        segments: [{ type: 'text', text: 'liftoff!' }],
+      }),
+    );
+
+    const twRow = document.querySelector('[data-msg-id="tw-badges-1"]') as HTMLElement;
+    expect(twRow).not.toBeNull();
+    const twImgs = twRow.querySelectorAll<HTMLImageElement>('img.author-badge');
+    expect(twImgs.length).toBe(2);
+    expect(twImgs[0].src).toBe(
+      'https://static-cdn.jtvnw.net/badges/v1/52f0ea34-b35a-4bab-97a0-c7d354a27268/2',
+    );
+    expect(twImgs[0].alt).toBe('NASA Artemis II');
+    expect(twImgs[0].title).toBe('NASA Artemis II');
+    expect(twImgs[1].src).toBe('https://static-cdn.jtvnw.net/badges/v1/custom-sub-2036/2');
+    expect(twImgs[1].alt).toBe('3-Year Subscriber');
+    expect(twImgs[1].title).toBe('3-Year Subscriber');
+    expect(twRow.textContent).not.toContain('unknown-raw-slug');
+    expect(twRow.textContent).not.toContain('Evil');
+
+    // YouTube message with all 4 built-in role badges (no iconUrl -> inline SVGs)
+    es.emit(
+      'message',
+      makeMessage({
+        id: 'yt-badges-1',
+        platform: 'youtube',
+        authorName: 'creator',
+        authorDisplayName: 'Creator',
+        badges: [
+          { id: 'owner', label: 'Owner', color: '#ffd600' },
+          { id: 'moderator', label: 'Moderator', color: '#5e84f1' },
+          { id: 'member', label: 'Member', color: '#2ba640' },
+          { id: 'verified', label: 'Verified' },
+        ],
+        rawText: 'welcome stream!',
+        segments: [{ type: 'text', text: 'welcome stream!' }],
+      }),
+    );
+
+    const ytRow = document.querySelector('[data-msg-id="yt-badges-1"]') as HTMLElement;
+    expect(ytRow).not.toBeNull();
+    const ytSvgBadges = ytRow.querySelectorAll<HTMLElement>('span.author-badge.author-badge-svg');
+    expect(ytSvgBadges.length).toBe(4);
+    expect(ytSvgBadges[0].getAttribute('data-badge-id')).toBe('owner');
+    expect(ytSvgBadges[0].getAttribute('aria-label')).toBe('Owner');
+    expect(ytSvgBadges[0].querySelector('svg path')?.getAttribute('fill')).toBe('#ffd600');
+    expect(ytSvgBadges[1].getAttribute('data-badge-id')).toBe('moderator');
+    expect(ytSvgBadges[1].getAttribute('aria-label')).toBe('Moderator');
+    expect(ytSvgBadges[1].querySelector('svg path')?.getAttribute('fill')).toBe('#5e84f1');
+    expect(ytSvgBadges[2].getAttribute('data-badge-id')).toBe('member');
+    expect(ytSvgBadges[2].getAttribute('aria-label')).toBe('Member');
+    expect(ytSvgBadges[2].querySelector('svg path')?.getAttribute('fill')).toBe('#2ba640');
+    expect(ytSvgBadges[3].getAttribute('data-badge-id')).toBe('verified');
+    expect(ytSvgBadges[3].getAttribute('aria-label')).toBe('Verified');
+    expect(ytSvgBadges[3].querySelector('svg circle')?.getAttribute('fill')).toBe('#d4d4d8');
+
+    // X message with x-verified and x-moderator inline SVG badges
+    es.emit(
+      'message',
+      makeMessage({
+        id: 'x-badges-1',
+        platform: 'x',
+        authorName: 'xmod',
+        authorDisplayName: 'XMod',
+        badges: [
+          { id: 'x-verified', label: 'Verified', color: '#1d9bf0' },
+          { id: 'x-moderator', label: 'Moderator', color: '#00ba7c' },
+        ],
+        rawText: 'hello from X',
+        segments: [{ type: 'text', text: 'hello from X' }],
+      }),
+    );
+
+    const xRow = document.querySelector('[data-msg-id="x-badges-1"]') as HTMLElement;
+    expect(xRow).not.toBeNull();
+    const xSvgBadges = xRow.querySelectorAll<HTMLElement>('span.author-badge.author-badge-svg');
+    expect(xSvgBadges.length).toBe(2);
+    expect(xSvgBadges[0].getAttribute('data-badge-id')).toBe('x-verified');
+    expect(xSvgBadges[0].getAttribute('aria-label')).toBe('Verified');
+    expect(xSvgBadges[0].querySelector('svg path')?.getAttribute('fill')).toBe('#1d9bf0');
+    expect(xSvgBadges[1].getAttribute('data-badge-id')).toBe('x-moderator');
+    expect(xSvgBadges[1].getAttribute('aria-label')).toBe('Moderator');
+    expect(xSvgBadges[1].querySelector('svg path')?.getAttribute('fill')).toBe('#00ba7c');
+  });
+
+  it('toggles master showChatBadges and per-platform chatBadges live via SSE independently of showPlatformBadges', () => {
+    // SSR body classes for disabled master + per-platform badges
+    const ssrHtml = renderOverlayHtml(
+      makeSettings({
+        showPlatformBadges: true,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: true, x: false },
+      }),
+    );
+    expect(ssrHtml).toContain(
+      '<body class="hide-timestamps hide-chat-badges hide-chat-badges-twitch hide-chat-badges-x">',
+    );
+    expect(ssrHtml).toContain('body.hide-chat-badges .author-badge');
+    expect(ssrHtml).toContain(
+      'body.hide-chat-badges-twitch .msg-row[data-platform="twitch"] .author-badge',
+    );
+    expect(ssrHtml).toContain(
+      'body.hide-chat-badges-youtube .msg-row[data-platform="youtube"] .author-badge',
+    );
+    expect(ssrHtml).toContain(
+      'body.hide-chat-badges-x .msg-row[data-platform="x"] .author-badge',
+    );
+    expect(ssrHtml).toContain('position: fixed;\n    left: 0;\n    right: 0;\n    bottom: 0;');
+
+    const es = mountOverlay(makeSettings());
+    expect(document.body.classList.contains('hide-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-twitch')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-youtube')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-x')).toBe(false);
+
+    // Master chat badge toggle OFF while platform badges stay ON
+    es.emit(
+      'settings',
+      makeSettings({
+        showPlatformBadges: true,
+        showChatBadges: false,
+        chatBadges: { twitch: true, youtube: true, x: true },
+      }),
+    );
+    expect(document.body.classList.contains('hide-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges')).toBe(true);
+    expect(document.body.classList.contains('hide-chat-badges-twitch')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-youtube')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-x')).toBe(false);
+
+    // Master chat badge toggle back ON, hide only Twitch and X badges, hide platform badges independently
+    es.emit(
+      'settings',
+      makeSettings({
+        showPlatformBadges: false,
+        showChatBadges: true,
+        chatBadges: { twitch: false, youtube: true, x: false },
+      }),
+    );
+    expect(document.body.classList.contains('hide-badges')).toBe(true);
+    expect(document.body.classList.contains('hide-chat-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-twitch')).toBe(true);
+    expect(document.body.classList.contains('hide-chat-badges-youtube')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-x')).toBe(true);
+
+    // Switch per-platform toggles via init event (hide YouTube only, show Twitch & X)
+    es.emit('init', {
+      settings: makeSettings({
+        showPlatformBadges: true,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: false, x: true },
+      }),
+      messages: [],
+    });
+    expect(document.body.classList.contains('hide-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-twitch')).toBe(false);
+    expect(document.body.classList.contains('hide-chat-badges-youtube')).toBe(true);
+    expect(document.body.classList.contains('hide-chat-badges-x')).toBe(false);
+  });
+
+  it('defaults fontSize to 20px and supports uncapped large font sizes (e.g. 72px) in SSR and live SSE', () => {
+    const defaultHtml = renderOverlayHtml();
+    expect(defaultHtml).toContain('--font-size: 20px;');
+
+    const largeHtml = renderOverlayHtml(makeSettings({ fontSize: 72 }));
+    expect(largeHtml).toContain('--font-size: 72px;');
+
+    const minHtml = renderOverlayHtml(makeSettings({ fontSize: 4 }));
+    expect(minHtml).toContain('--font-size: 8px;');
+
+    const es = mountOverlay(makeSettings());
+    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('20px');
+
+    es.emit('settings', makeSettings({ fontSize: 72 }));
+    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('72px');
+
+    es.emit('settings', makeSettings({ fontSize: 120 }));
+    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('120px');
+
+    es.emit('settings', makeSettings({ fontSize: 5 }));
+    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('8px');
+  });
 });

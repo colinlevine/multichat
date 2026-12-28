@@ -220,9 +220,12 @@ describe('ObsOverlayServer', () => {
     expect(html).toContain('overflow: hidden');
     expect(html).toContain("new EventSource('/events')");
 
-    // Security & architectural invariants: zero innerHTML and zero emote API URLs
+    // Security & architectural invariants: zero innerHTML and zero emote/badge API URLs
     expect(html).not.toMatch(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\bdocument\.write\b/);
-    expect(html).not.toMatch(/7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com/i);
+    expect(html).not.toMatch(
+      /7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com|gql\.twitch\.tv|api\.ivr\.fi/i,
+    );
+    expect(html).toContain('--font-size: 20px;');
 
     // Root path serves the same overlay
     const rootRes = await fetch(`http://127.0.0.1:${started.port}/`);
@@ -336,13 +339,15 @@ describe('ObsOverlayServer', () => {
     expect(secondInit.event).toBe('init');
     expect((secondInit.data as { messages: ChatMessage[] }).messages).toEqual([liveMsg]);
 
-    // 4. Live settings update without restarting server
+    // 4. Live settings update without restarting server (including uncapped fontSize & chat badge toggles)
     const updatedStatus = await srv.applySettings(
       makeSettings({
         port: 0,
-        fontSize: 24,
+        fontSize: 72,
         showTimestamps: true,
         fadeAfterSeconds: 12,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: true, x: true },
       }),
     );
     expect(updatedStatus.running).toBe(true);
@@ -352,9 +357,11 @@ describe('ObsOverlayServer', () => {
     expect(settingsEv.event).toBe('settings');
     expect(settingsEv.data).toEqual(
       expect.objectContaining({
-        fontSize: 24,
+        fontSize: 72,
         showTimestamps: true,
         fadeAfterSeconds: 12,
+        showChatBadges: false,
+        chatBadges: { twitch: false, youtube: true, x: true },
       }),
     );
 
