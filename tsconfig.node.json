@@ -22,6 +22,7 @@
     "tests/shared/**/*",
     "tests/config/**/*",
     "tests/emotes/**/*",
+    "tests/badges/**/*",
     "tests/adapters/**/*",
     "tests/obs/**/*",
     "tests/chat/**/*",
