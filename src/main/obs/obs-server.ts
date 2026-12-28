@@ -290,7 +290,14 @@ export class ObsOverlayServer {
       return;
     }
 
-    const parsed = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}`);
+    let parsed: URL;
+    try {
+      parsed = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}`);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(method === 'HEAD' ? undefined : 'Bad Request');
+      return;
+    }
     const pathname = parsed.pathname;
 
     if (pathname === '/' || pathname === '/overlay') {

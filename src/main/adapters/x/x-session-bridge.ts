@@ -146,9 +146,22 @@ export class ElectronXSessionBridge implements XSessionBridge {
       inspectUrl(url);
     };
 
+    const isAllowedXUrl = (url: string): boolean =>
+      /^https:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)(?:\/|$)/i.test(url.trim());
+
+    win.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (event, url) => {
+      inspectUrl(url);
+      if (!isAllowedXUrl(url)) {
+        event.preventDefault();
+      }
+    });
     win.webContents.on('did-navigate', onNavigate);
     win.webContents.on('did-navigate-in-page', onNavigate);
     win.webContents.on('will-redirect', onNavigate);
+    ses.setPermissionRequestHandler?.((_webContents, _permission, callback) => {
+      callback(false);
+    });
 
     ses.webRequest.onBeforeRequest(
       {

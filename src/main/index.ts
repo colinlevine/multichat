@@ -36,6 +36,21 @@ function createMainWindow(): BrowserWindow {
     win.removeMenu();
   }
 
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    const devUrl = process.env.ELECTRON_RENDERER_URL;
+    if (devUrl) {
+      try {
+        if (new URL(targetUrl).origin === new URL(devUrl).origin) {
+          return;
+        }
+      } catch {
+        // Invalid URL; fall through and block.
+      }
+    }
+    event.preventDefault();
+  });
+
   win.on('closed', () => {
     if (mainWindow === win) {
       mainWindow = null;
@@ -62,8 +77,10 @@ function registerIpcHandlers(hub: ChatHub): void {
   ipcMain.handle(IPC_CHANNELS.UPDATE_PLATFORMS, (_event, platforms: PlatformConfig) =>
     hub.updatePlatforms(platforms),
   );
-  ipcMain.handle(IPC_CHANNELS.COPY_TO_CLIPBOARD, (_event, text: string) => {
-    clipboard.writeText(text);
+  ipcMain.handle(IPC_CHANNELS.COPY_TO_CLIPBOARD, (_event, text: unknown) => {
+    if (typeof text === 'string') {
+      clipboard.writeText(text);
+    }
   });
 
   hub.onChatMessage((msg) => sendToRenderer(IPC_CHANNELS.CHAT_MESSAGE, msg));
