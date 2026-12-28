@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
-  AppearanceSettings,
+  AppearanceSettingsPatch,
   AppSettings,
-  ObsOverlaySettings,
+  ChatBadgeVisibility,
+  ObsOverlaySettingsPatch,
   ObsServerStatus,
   PlatformConfig,
   PlatformStatus,
 } from '../../../shared/types';
-import { normalizePlatforms } from '../../../shared/validation';
+import { MIN_FONT_SIZE, normalizePlatforms } from '../../../shared/validation';
 import { PlatformIcon } from './PlatformIcon';
 
 export type SettingsTab = 'channels' | 'obs' | 'appearance';
@@ -20,11 +21,72 @@ interface SettingsModalProps {
   xStatus: PlatformStatus;
   onClose: () => void;
   onSavePlatforms: (platforms: PlatformConfig) => Promise<void>;
-  onUpdateObs: (patch: Partial<ObsOverlaySettings>) => Promise<void>;
-  onUpdateAppearance: (patch: Partial<AppearanceSettings>) => Promise<void>;
+  onUpdateObs: (patch: ObsOverlaySettingsPatch) => Promise<void>;
+  onUpdateAppearance: (patch: AppearanceSettingsPatch) => Promise<void>;
   onOpenXSignIn: () => Promise<void>;
   onSignOutX: () => Promise<void>;
   onCopyToClipboard: (text: string) => Promise<void>;
+}
+
+interface ChatBadgeTogglesProps {
+  showChatBadges: boolean;
+  chatBadges: ChatBadgeVisibility;
+  onToggleMaster: (enabled: boolean) => void;
+  onTogglePlatform: (patch: Partial<ChatBadgeVisibility>) => void;
+}
+
+function ChatBadgeToggles({
+  showChatBadges,
+  chatBadges,
+  onToggleMaster,
+  onTogglePlatform,
+}: ChatBadgeTogglesProps) {
+  const subRowClass = showChatBadges ? 'checkbox-row' : 'checkbox-row checkbox-row--disabled';
+
+  return (
+    <div className="checkbox-group">
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={showChatBadges}
+          onChange={(e) => onToggleMaster(e.target.checked)}
+        />
+        <span>Show Chat Badges</span>
+      </label>
+
+      <div className="checkbox-sublist" role="group" aria-label="Chat badges by platform">
+        <label className={subRowClass}>
+          <input
+            type="checkbox"
+            checked={chatBadges.twitch}
+            disabled={!showChatBadges}
+            onChange={(e) => onTogglePlatform({ twitch: e.target.checked })}
+          />
+          <span>Twitch Badges</span>
+        </label>
+
+        <label className={subRowClass}>
+          <input
+            type="checkbox"
+            checked={chatBadges.youtube}
+            disabled={!showChatBadges}
+            onChange={(e) => onTogglePlatform({ youtube: e.target.checked })}
+          />
+          <span>YouTube Badges</span>
+        </label>
+
+        <label className={subRowClass}>
+          <input
+            type="checkbox"
+            checked={chatBadges.x}
+            disabled={!showChatBadges}
+            onChange={(e) => onTogglePlatform({ x: e.target.checked })}
+          />
+          <span>X Badges</span>
+        </label>
+      </div>
+    </div>
+  );
 }
 
 type SettingsModalBodyProps = Omit<SettingsModalProps, 'isOpen'>;
@@ -210,7 +272,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-twitch">
-                  <PlatformIcon platform="twitch" size={14} />
+                  <PlatformIcon platform="twitch" size={18} />
                   <span>Twitch</span>
                 </label>
                 <input
@@ -227,7 +289,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-youtube">
-                  <PlatformIcon platform="youtube" size={14} />
+                  <PlatformIcon platform="youtube" size={18} />
                   <span>YouTube</span>
                 </label>
                 <input
@@ -244,7 +306,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-x">
-                  <PlatformIcon platform="x" size={14} />
+                  <PlatformIcon platform="x" size={18} />
                   <span>X</span>
                 </label>
                 <input
@@ -375,8 +437,7 @@ function SettingsModalBody({
                     id="obs-font-size"
                     className="field-input"
                     type="number"
-                    min={10}
-                    max={48}
+                    min={MIN_FONT_SIZE}
                     value={obsFontSize}
                     onChange={(e) => setObsFontSize(e.target.value)}
                   />
@@ -431,6 +492,13 @@ function SettingsModalBody({
                 <span>Show Platform Badges</span>
               </label>
 
+              <ChatBadgeToggles
+                showChatBadges={settings.obsOverlay.showChatBadges}
+                chatBadges={settings.obsOverlay.chatBadges}
+                onToggleMaster={(enabled) => void onUpdateObs({ showChatBadges: enabled })}
+                onTogglePlatform={(patch) => void onUpdateObs({ chatBadges: patch })}
+              />
+
               <div className="settings-actions">
                 {obsSaved ? <span className="save-feedback">Overlay settings saved</span> : null}
                 <button type="submit" className="btn btn--primary">
@@ -451,8 +519,7 @@ function SettingsModalBody({
                     id="app-font-size"
                     className="field-input"
                     type="number"
-                    min={10}
-                    max={28}
+                    min={MIN_FONT_SIZE}
                     value={appFontSize}
                     onChange={(e) => setAppFontSize(e.target.value)}
                   />
@@ -491,6 +558,13 @@ function SettingsModalBody({
                 />
                 <span>Compact Mode</span>
               </label>
+
+              <ChatBadgeToggles
+                showChatBadges={settings.appearance.showChatBadges}
+                chatBadges={settings.appearance.chatBadges}
+                onToggleMaster={(enabled) => void onUpdateAppearance({ showChatBadges: enabled })}
+                onTogglePlatform={(patch) => void onUpdateAppearance({ chatBadges: patch })}
+              />
 
               <div className="settings-actions">
                 {appSaved ? <span className="save-feedback">Appearance saved</span> : null}

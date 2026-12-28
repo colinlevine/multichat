@@ -1,5 +1,6 @@
 import { memo, type CSSProperties } from 'react';
 import type { ChatMessage, Emote, MessageSegment } from '../../../shared/types';
+import { BadgeIcon } from './BadgeIcon';
 import { PLATFORM_LABELS, PlatformIcon } from './PlatformIcon';
 
 const FALLBACK_AUTHOR_COLORS = [
@@ -90,6 +91,7 @@ interface MessageRowProps {
   index: number;
   showTimestamps: boolean;
   compactMode: boolean;
+  showBadges: boolean;
 }
 
 export const MessageRow = memo(function MessageRow({
@@ -97,6 +99,7 @@ export const MessageRow = memo(function MessageRow({
   index,
   showTimestamps,
   compactMode,
+  showBadges,
 }: MessageRowProps) {
   const tokens = groupSegments(message.segments);
   const authorLabel = message.authorDisplayName || message.authorName;
@@ -131,27 +134,11 @@ export const MessageRow = memo(function MessageRow({
         <PlatformIcon platform={message.platform} size={13} />
       </span>
 
-      {message.badges.length > 0 ? (
+      {showBadges && message.badges.length > 0 ? (
         <span className="chat-badges">
-          {message.badges.map((badge) =>
-            badge.iconUrl ? (
-              <img
-                key={badge.id}
-                className="chat-badge-img"
-                src={badge.iconUrl}
-                alt={badge.label}
-                title={badge.label}
-              />
-            ) : (
-              <span
-                key={badge.id}
-                className="chat-badge"
-                style={badge.color ? { backgroundColor: badge.color } : undefined}
-              >
-                {badge.label}
-              </span>
-            ),
-          )}
+          {message.badges.map((badge) => (
+            <BadgeIcon key={`${badge.id}-${badge.version ?? ''}`} badge={badge} />
+          ))}
         </span>
       ) : null}
 

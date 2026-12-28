@@ -82,7 +82,7 @@ export function TopBar({
                 aria-label={`${PLATFORM_LABELS[platform]} ${displayTarget}`}
                 title={tooltip}
               >
-                <PlatformIcon platform={platform} size={13} />
+                <PlatformIcon platform={platform} size={18} />
                 <span className="platform-pill-label">{displayTarget}</span>
                 <span
                   className={`status-dot status-dot--${status.state}`}
@@ -121,7 +121,7 @@ export function TopBar({
           aria-label="Settings"
           title="Settings"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
               d="M12 8.75a3.25 3.25 0 100 6.5 3.25 3.25 0 000-6.5z"
               stroke="currentColor"

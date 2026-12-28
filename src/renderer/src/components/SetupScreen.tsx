@@ -45,7 +45,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
         <form className="setup-form" onSubmit={handleSubmit}>
           <div className="field-group">
             <label className="field-label" htmlFor="setup-twitch">
-              <PlatformIcon platform="twitch" size={14} />
+              <PlatformIcon platform="twitch" size={18} />
               <span>Twitch</span>
             </label>
             <input
@@ -62,7 +62,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
 
           <div className="field-group">
             <label className="field-label" htmlFor="setup-youtube">
-              <PlatformIcon platform="youtube" size={14} />
+              <PlatformIcon platform="youtube" size={18} />
               <span>YouTube</span>
             </label>
             <input
@@ -79,7 +79,7 @@ export function SetupScreen({ initialPlatforms, onSubmit }: SetupScreenProps) {
 
           <div className="field-group">
             <label className="field-label" htmlFor="setup-x">
-              <PlatformIcon platform="x" size={14} />
+              <PlatformIcon platform="x" size={18} />
               <span>X</span>
             </label>
             <input

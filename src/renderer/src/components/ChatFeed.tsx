@@ -91,6 +91,7 @@ export function ChatFeed({
               index={index}
               showTimestamps={appearance.showTimestamps}
               compactMode={appearance.compactMode}
+              showBadges={appearance.showChatBadges && appearance.chatBadges[msg.platform]}
             />
           ))
         )}

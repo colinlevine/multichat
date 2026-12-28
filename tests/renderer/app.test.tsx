@@ -55,9 +55,24 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
     })),
     updateSettings: vi.fn(async (patch) => {
       currentSettings = sanitizeSettings({
+        schemaVersion: currentSettings.schemaVersion,
         platforms: { ...currentSettings.platforms, ...patch.platforms },
-        obsOverlay: { ...currentSettings.obsOverlay, ...patch.obsOverlay },
-        appearance: { ...currentSettings.appearance, ...patch.appearance },
+        obsOverlay: {
+          ...currentSettings.obsOverlay,
+          ...patch.obsOverlay,
+          chatBadges: {
+            ...currentSettings.obsOverlay.chatBadges,
+            ...patch.obsOverlay?.chatBadges,
+          },
+        },
+        appearance: {
+          ...currentSettings.appearance,
+          ...patch.appearance,
+          chatBadges: {
+            ...currentSettings.appearance.chatBadges,
+            ...patch.appearance?.chatBadges,
+          },
+        },
       });
       if (currentSettings.obsOverlay.enabled) {
         const port = currentSettings.obsOverlay.port;
@@ -150,6 +165,7 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
 
 afterEach(() => {
   cleanup();
+  document.documentElement.style.removeProperty('--app-font-size');
   vi.restoreAllMocks();
 });
 
@@ -507,5 +523,339 @@ describe('multichat renderer UI', () => {
       screen.queryByRole('button', { name: /scroll paused — jump to bottom/i }),
     ).not.toBeInTheDocument();
     expect(logEl.scrollTop).toBe(1000);
+  });
+
+  it('renders resolved Twitch badge images, YouTube/X SVG role icons, and fallback pills', async () => {
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '@lofi_girl', x: 'streamerx' },
+      },
+      statuses: {
+        twitch: { platform: 'twitch', state: 'connected', target: 'shroud' },
+        youtube: { platform: 'youtube', state: 'connected', target: '@lofi_girl' },
+        x: { platform: 'x', state: 'connected', target: 'streamerx' },
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /twitch shroud/i });
+
+    act(() => {
+      mock.emitMessage({
+        id: 'tw-badges-1',
+        platform: 'twitch',
+        authorName: 'astronaut',
+        authorDisplayName: 'Astronaut',
+        badges: [
+          {
+            id: 'nasa-artemis-ii',
+            version: '1',
+            label: 'NASA Artemis II',
+            iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/artemis/2',
+          },
+          {
+            id: 'subscriber',
+            version: '2036',
+            label: '3-Year Subscriber',
+            iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/sub-3yr/2',
+          },
+          {
+            id: 'custom-unmapped',
+            label: 'VIP-X',
+          },
+        ],
+        rawText: 'liftoff!',
+        timestamp: Date.now(),
+        segments: [{ type: 'text', text: 'liftoff!' }],
+      });
+
+      mock.emitMessage({
+        id: 'yt-badges-1',
+        platform: 'youtube',
+        authorName: 'ytcreator',
+        authorDisplayName: 'YTCreator',
+        badges: [
+          { id: 'owner', label: 'Owner' },
+          { id: 'moderator', label: 'Moderator' },
+          { id: 'member', label: 'Member' },
+          { id: 'verified', label: 'Verified' },
+        ],
+        rawText: 'hello youtube',
+        timestamp: Date.now(),
+        segments: [{ type: 'text', text: 'hello youtube' }],
+      });
+
+      mock.emitMessage({
+        id: 'x-badges-1',
+        platform: 'x',
+        authorName: 'xmod',
+        authorDisplayName: 'XMod',
+        badges: [
+          { id: 'x-verified', label: 'X Verified' },
+          { id: 'x-moderator', label: 'X Moderator' },
+        ],
+        rawText: 'hello x',
+        timestamp: Date.now(),
+        segments: [{ type: 'text', text: 'hello x' }],
+      });
+    });
+
+    const artemisImg = screen.getByAltText('NASA Artemis II');
+    expect(artemisImg).toHaveClass('chat-badge-img');
+    expect(artemisImg).toHaveAttribute(
+      'src',
+      'https://static-cdn.jtvnw.net/badges/v1/artemis/2',
+    );
+    expect(artemisImg).toHaveAttribute('title', 'NASA Artemis II');
+
+    const subImg = screen.getByAltText('3-Year Subscriber');
+    expect(subImg).toHaveClass('chat-badge-img');
+    expect(subImg).toHaveAttribute(
+      'src',
+      'https://static-cdn.jtvnw.net/badges/v1/sub-3yr/2',
+    );
+
+    // Fallback pill for unknown badge without iconUrl or built-in role icon
+    expect(screen.getByText('VIP-X')).toHaveClass('chat-badge');
+
+    // Built-in SVG role icons for YouTube & X
+    for (const [label, badgeId] of [
+      ['Owner', 'owner'],
+      ['Moderator', 'moderator'],
+      ['Member', 'member'],
+      ['Verified', 'verified'],
+      ['X Verified', 'x-verified'],
+      ['X Moderator', 'x-moderator'],
+    ] as const) {
+      const icon = screen.getByRole('img', { name: label });
+      expect(icon.tagName.toLowerCase()).toBe('svg');
+      expect(icon).toHaveClass('chat-badge-svg');
+      expect(icon).toHaveAttribute('data-badge-id', badgeId);
+    }
+  });
+
+  it('toggles desktop chat badges via master Show Chat Badges and independent per-platform checkboxes', async () => {
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '@lofi_girl', x: 'streamerx' },
+      },
+      messages: [
+        {
+          id: 'tw-1',
+          platform: 'twitch',
+          authorName: 'alice',
+          authorDisplayName: 'Alice',
+          badges: [
+            {
+              id: 'nasa-artemis-ii',
+              version: '1',
+              label: 'NASA Artemis II',
+              iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/artemis/2',
+            },
+          ],
+          rawText: 'hi twitch',
+          timestamp: Date.now(),
+          segments: [{ type: 'text', text: 'hi twitch' }],
+        },
+        {
+          id: 'yt-1',
+          platform: 'youtube',
+          authorName: 'bob',
+          authorDisplayName: 'Bob',
+          badges: [{ id: 'owner', label: 'YT Owner' }],
+          rawText: 'hi youtube',
+          timestamp: Date.now(),
+          segments: [{ type: 'text', text: 'hi youtube' }],
+        },
+        {
+          id: 'x-1',
+          platform: 'x',
+          authorName: 'carol',
+          authorDisplayName: 'Carol',
+          badges: [{ id: 'x-verified', label: 'X Verified' }],
+          rawText: 'hi x',
+          timestamp: Date.now(),
+          segments: [{ type: 'text', text: 'hi x' }],
+        },
+      ],
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /twitch shroud/i });
+
+    // All three platform badges initially visible
+    expect(screen.getByAltText('NASA Artemis II')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'YT Owner' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'X Verified' })).toBeInTheDocument();
+
+    // Open Settings -> Appearance tab
+    fireEvent.click(screen.getByRole('button', { name: /^settings$/i }));
+    const dialog = screen.getByRole('dialog', { name: /settings/i });
+
+    const masterToggle = within(dialog).getByLabelText(/^show chat badges$/i);
+    const twitchToggle = within(dialog).getByLabelText(/^twitch badges$/i);
+    const youtubeToggle = within(dialog).getByLabelText(/^youtube badges$/i);
+    const xToggle = within(dialog).getByLabelText(/^x badges$/i);
+
+    expect(masterToggle).toBeChecked();
+    expect(twitchToggle).toBeChecked();
+    expect(youtubeToggle).toBeChecked();
+    expect(xToggle).toBeChecked();
+
+    // Disable Twitch badges only
+    fireEvent.click(twitchToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        appearance: { chatBadges: { twitch: false } },
+      });
+    });
+    expect(screen.queryByAltText('NASA Artemis II')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'YT Owner' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'X Verified' })).toBeInTheDocument();
+
+    // Disable YouTube badges only (Twitch stays off, X stays on)
+    fireEvent.click(youtubeToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        appearance: { chatBadges: { youtube: false } },
+      });
+    });
+    expect(screen.queryByAltText('NASA Artemis II')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'YT Owner' })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'X Verified' })).toBeInTheDocument();
+
+    // Disable X badges -> all gone
+    fireEvent.click(xToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        appearance: { chatBadges: { x: false } },
+      });
+    });
+    expect(screen.queryByRole('img', { name: 'X Verified' })).not.toBeInTheDocument();
+
+    // Re-enable Twitch badges -> only Twitch shows
+    fireEvent.click(twitchToggle);
+    await waitFor(() => {
+      expect(screen.getByAltText('NASA Artemis II')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('img', { name: 'YT Owner' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'X Verified' })).not.toBeInTheDocument();
+
+    // Master toggle OFF hides remaining badges and disables per-platform checkboxes
+    fireEvent.click(masterToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        appearance: { showChatBadges: false },
+      });
+    });
+    expect(screen.queryByAltText('NASA Artemis II')).not.toBeInTheDocument();
+    expect(twitchToggle).toBeDisabled();
+    expect(youtubeToggle).toBeDisabled();
+    expect(xToggle).toBeDisabled();
+
+    // Master toggle back ON restores Twitch badges
+    fireEvent.click(masterToggle);
+    await waitFor(() => {
+      expect(screen.getByAltText('NASA Artemis II')).toBeInTheDocument();
+    });
+    expect(twitchToggle).toBeEnabled();
+  });
+
+  it('dispatches OBS overlay chat badge master and per-platform toggles and supports uncapped OBS font size', async () => {
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /twitch shroud/i });
+
+    fireEvent.click(screen.getByRole('button', { name: /^settings$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /obs browser source/i }));
+
+    const dialog = screen.getByRole('dialog', { name: /settings/i });
+    const obsFontInput = within(dialog).getByLabelText(/font size \(px\)/i);
+    expect(obsFontInput).toHaveAttribute('min', '8');
+    expect(obsFontInput).not.toHaveAttribute('max');
+
+    const masterToggle = within(dialog).getByLabelText(/^show chat badges$/i);
+    const twitchToggle = within(dialog).getByLabelText(/^twitch badges$/i);
+    const youtubeToggle = within(dialog).getByLabelText(/^youtube badges$/i);
+    const xToggle = within(dialog).getByLabelText(/^x badges$/i);
+
+    expect(masterToggle).toBeChecked();
+    expect(twitchToggle).toBeChecked();
+    expect(youtubeToggle).toBeChecked();
+    expect(xToggle).toBeChecked();
+
+    fireEvent.click(twitchToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        obsOverlay: { chatBadges: { twitch: false } },
+      });
+    });
+
+    fireEvent.click(youtubeToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        obsOverlay: { chatBadges: { youtube: false } },
+      });
+    });
+
+    fireEvent.click(xToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        obsOverlay: { chatBadges: { x: false } },
+      });
+    });
+
+    fireEvent.click(masterToggle);
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        obsOverlay: { showChatBadges: false },
+      });
+    });
+    expect(twitchToggle).toBeDisabled();
+    expect(youtubeToggle).toBeDisabled();
+    expect(xToggle).toBeDisabled();
+  });
+
+  it('allows uncapped desktop chat font size and applies it to the chat feed', async () => {
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /twitch shroud/i });
+
+    const logEl = screen.getByRole('log');
+    expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('20px');
+    expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('20px');
+
+    fireEvent.click(screen.getByRole('button', { name: /^settings$/i }));
+    const dialog = screen.getByRole('dialog', { name: /settings/i });
+
+    const fontInput = within(dialog).getByLabelText(/font size \(px\)/i);
+    expect(fontInput).toHaveAttribute('min', '8');
+    expect(fontInput).not.toHaveAttribute('max');
+    expect(fontInput).toHaveValue(20);
+
+    fireEvent.change(fontInput, { target: { value: '72' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /apply appearance/i }));
+
+    await waitFor(() => {
+      expect(mock.api.updateSettings).toHaveBeenCalledWith({
+        appearance: { fontSize: 72, maxBufferMessages: 500 },
+      });
+      expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('72px');
+      expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('72px');
+    });
   });
 });

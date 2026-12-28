@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ALL_PLATFORMS,
-  type AppearanceSettings,
+  type AppearanceSettingsPatch,
   type AppSettings,
   type ChatDeleteEvent,
   type ChatMessage,
-  type ObsOverlaySettings,
+  type ObsOverlaySettingsPatch,
   type ObsServerStatus,
   type PlatformConfig,
   type PlatformId,
@@ -145,6 +145,13 @@ export function App() {
     };
   }, [syncSettings]);
 
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--app-font-size',
+      `${settings.appearance.fontSize}px`,
+    );
+  }, [settings.appearance.fontSize]);
+
   const handleUpdatePlatforms = useCallback(
     async (platforms: PlatformConfig) => {
       const updated = await window.multichat.updatePlatforms(platforms);
@@ -154,7 +161,7 @@ export function App() {
   );
 
   const handleUpdateObs = useCallback(
-    async (patch: Partial<ObsOverlaySettings>) => {
+    async (patch: ObsOverlaySettingsPatch) => {
       const result = await window.multichat.updateSettings({ obsOverlay: patch });
       syncSettings(result.settings);
       setObsStatus(result.obsStatus);
@@ -163,7 +170,7 @@ export function App() {
   );
 
   const handleUpdateAppearance = useCallback(
-    async (patch: Partial<AppearanceSettings>) => {
+    async (patch: AppearanceSettingsPatch) => {
       const result = await window.multichat.updateSettings({ appearance: patch });
       syncSettings(result.settings);
       setObsStatus(result.obsStatus);
@@ -211,8 +218,12 @@ export function App() {
     );
   }
 
+  const appShellStyle = {
+    '--app-font-size': `${settings.appearance.fontSize}px`,
+  } as CSSProperties;
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={appShellStyle}>
       <TopBar
         platforms={settings.platforms}
         statuses={statuses}
