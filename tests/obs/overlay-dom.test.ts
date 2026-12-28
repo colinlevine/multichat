@@ -449,9 +449,9 @@ describe('overlay-html client DOM rendering & XSS safety', () => {
     expect(document.body.classList.contains('hide-chat-badges-x')).toBe(false);
   });
 
-  it('defaults fontSize to 20px and supports uncapped large font sizes (e.g. 72px) in SSR and live SSE', () => {
+  it('defaults fontSize to 16px and supports uncapped large font sizes (e.g. 72px) in SSR and live SSE', () => {
     const defaultHtml = renderOverlayHtml();
-    expect(defaultHtml).toContain('--font-size: 20px;');
+    expect(defaultHtml).toContain('--font-size: 16px;');
 
     const largeHtml = renderOverlayHtml(makeSettings({ fontSize: 72 }));
     expect(largeHtml).toContain('--font-size: 72px;');
@@ -460,7 +460,7 @@ describe('overlay-html client DOM rendering & XSS safety', () => {
     expect(minHtml).toContain('--font-size: 8px;');
 
     const es = mountOverlay(makeSettings());
-    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('20px');
+    expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('16px');
 
     es.emit('settings', makeSettings({ fontSize: 72 }));
     expect(document.documentElement.style.getPropertyValue('--font-size')).toBe('72px');

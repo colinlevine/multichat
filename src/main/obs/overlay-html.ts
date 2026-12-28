@@ -589,7 +589,7 @@ export function renderOverlayHtml(initialSettings: ObsOverlaySettings = DEFAULT_
       chatBadges: mergedChatBadges
     });
     var parsedFont = Number(currentSettings.fontSize);
-    var fontSize = Math.max(8, Math.round(isFinite(parsedFont) && parsedFont > 0 ? parsedFont : 20));
+    var fontSize = Math.max(8, Math.round(isFinite(parsedFont) && parsedFont > 0 ? parsedFont : ${DEFAULT_OBS_SETTINGS.fontSize}));
     document.documentElement.style.setProperty('--font-size', fontSize + 'px');
     document.body.classList.toggle('hide-timestamps', !currentSettings.showTimestamps);
     document.body.classList.toggle('hide-badges', !currentSettings.showPlatformBadges);

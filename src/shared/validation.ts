@@ -20,7 +20,7 @@ export const DEFAULT_CHAT_BADGES: ChatBadgeVisibility = {
 export const DEFAULT_OBS_SETTINGS: ObsOverlaySettings = {
   enabled: false,
   port: 47821,
-  fontSize: 20,
+  fontSize: 16,
   maxMessages: 40,
   fadeAfterSeconds: 0,
   showTimestamps: false,
@@ -183,7 +183,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       ? (obj.appearance as Record<string, unknown>)
       : {};
 
-  const rawObsFontSize = isLegacyV1 && rawObs.fontSize === 16 ? DEFAULT_OBS_SETTINGS.fontSize : rawObs.fontSize;
+  const rawObsFontSize = rawObs.fontSize;
   const rawAppFontSize =
     isLegacyV1 && rawApp.fontSize === 13 ? DEFAULT_APPEARANCE_SETTINGS.fontSize : rawApp.fontSize;
 

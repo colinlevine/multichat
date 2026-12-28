@@ -225,7 +225,7 @@ describe('ObsOverlayServer', () => {
     expect(html).not.toMatch(
       /7tv\.io|7tv\.app|betterttv\.net|frankerfacez\.com|gql\.twitch\.tv|api\.ivr\.fi/i,
     );
-    expect(html).toContain('--font-size: 20px;');
+    expect(html).toContain('--font-size: 16px;');
 
     // Root path serves the same overlay
     const rootRes = await fetch(`http://127.0.0.1:${started.port}/`);
