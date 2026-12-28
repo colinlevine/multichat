@@ -1,0 +1,30 @@
+export {
+  YouTubeAdapter,
+  createInnertubeClient,
+  type YouTubeAdapterOptions,
+  type YouTubeChannelLiveCandidate,
+  type YouTubeClient,
+  type YouTubeLiveChatStream,
+  type YouTubeResolvedUrl,
+  type YouTubeVideoInfoResult,
+} from './youtube-adapter';
+
+export {
+  argbToHex,
+  parseYouTubeBadges,
+  parseYouTubeChatAction,
+  parseYouTubeText,
+  type ParseYouTubeActionOptions,
+  type ParsedYouTubeAction,
+  type YouTubeAuthorLike,
+  type YouTubeBadgeLike,
+  type YouTubeChatActionLike,
+  type YouTubeChatItemLike,
+  type YouTubeEmojiLike,
+  type YouTubeLiveChatMembershipItemLike,
+  type YouTubeLiveChatPaidMessageLike,
+  type YouTubeLiveChatTextMessageLike,
+  type YouTubeRunLike,
+  type YouTubeTextLike,
+  type YouTubeThumbnailLike,
+} from './youtube-parser';
