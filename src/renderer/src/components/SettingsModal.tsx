@@ -6,7 +6,6 @@ import type {
   ObsOverlaySettingsPatch,
   ObsServerStatus,
   PlatformConfig,
-  PlatformStatus,
 } from '../../../shared/types';
 import { MIN_FONT_SIZE, normalizePlatforms } from '../../../shared/validation';
 import { PlatformIcon } from './PlatformIcon';
@@ -18,13 +17,10 @@ interface SettingsModalProps {
   initialTab: SettingsTab;
   settings: AppSettings;
   obsStatus: ObsServerStatus;
-  xStatus: PlatformStatus;
   onClose: () => void;
   onSavePlatforms: (platforms: PlatformConfig) => Promise<void>;
   onUpdateObs: (patch: ObsOverlaySettingsPatch) => Promise<void>;
   onUpdateAppearance: (patch: AppearanceSettingsPatch) => Promise<void>;
-  onOpenXSignIn: () => Promise<void>;
-  onSignOutX: () => Promise<void>;
   onCopyToClipboard: (text: string) => Promise<void>;
 }
 
@@ -95,13 +91,10 @@ function SettingsModalBody({
   initialTab,
   settings,
   obsStatus,
-  xStatus,
   onClose,
   onSavePlatforms,
   onUpdateObs,
   onUpdateAppearance,
-  onOpenXSignIn,
-  onSignOutX,
   onCopyToClipboard,
 }: SettingsModalBodyProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
@@ -112,7 +105,6 @@ function SettingsModalBody({
   const [x, setX] = useState(settings.platforms.x);
   const [savingChannels, setSavingChannels] = useState(false);
   const [channelsError, setChannelsError] = useState<string | null>(null);
-  const [xSessionNote, setXSessionNote] = useState<string | null>(null);
 
   // OBS numeric drafts (booleans update live)
   const [obsPort, setObsPort] = useState(String(settings.obsOverlay.port));
@@ -202,10 +194,17 @@ function SettingsModalBody({
     setAppSaved(true);
   }
 
-  async function handleSignOutX() {
-    setXSessionNote(null);
-    await onSignOutX();
-    setXSessionNote('X session cleared.');
+  async function handleClearAllChannels() {
+    setSavingChannels(true);
+    setChannelsError(null);
+    try {
+      await onSavePlatforms({ twitch: '', youtube: '', x: '' });
+      onClose();
+    } catch (err) {
+      setChannelsError(err instanceof Error ? err.message : 'Failed to clear channels');
+    } finally {
+      setSavingChannels(false);
+    }
   }
 
   return (
@@ -339,28 +338,19 @@ function SettingsModalBody({
               <div className="settings-divider" />
 
               <div className="settings-section">
-                <h3 className="settings-subtitle">X Session</h3>
                 <p className="field-hint">
-                  Sign in once if X requires login to discover live broadcasts from an @handle.
-                  {xStatus.state === 'auth_required' ? ' (Sign-in currently requested.)' : ''}
+                  Disconnect all active platforms and return to the initial setup screen.
                 </p>
                 <div className="settings-inline-actions">
                   <button
                     type="button"
-                    className="btn btn--sm"
-                    onClick={() => void onOpenXSignIn()}
-                  >
-                    Sign in to X
-                  </button>
-                  <button
-                    type="button"
                     className="btn btn--sm btn--danger"
-                    onClick={() => void handleSignOutX()}
+                    disabled={savingChannels}
+                    onClick={() => void handleClearAllChannels()}
                   >
-                    Clear X session
+                    Clear all channels
                   </button>
                 </div>
-                {xSessionNote ? <p className="field-hint">{xSessionNote}</p> : null}
               </div>
             </form>
           ) : null}

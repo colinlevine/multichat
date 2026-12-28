@@ -12,7 +12,6 @@ interface TopBarProps {
   statuses: Record<PlatformId, PlatformStatus>;
   visiblePlatforms: Record<PlatformId, boolean>;
   onTogglePlatform: (platform: PlatformId) => void;
-  onOpenXSignIn: () => void;
   onOpenChannels: () => void;
   onOpenSettings: () => void;
 }
@@ -52,13 +51,10 @@ export function TopBar({
   statuses,
   visiblePlatforms,
   onTogglePlatform,
-  onOpenXSignIn,
   onOpenChannels,
   onOpenSettings,
 }: TopBarProps) {
   const configuredPlatforms = ALL_PLATFORMS.filter((p) => platforms[p].trim().length > 0);
-  const showStandaloneXAuth =
-    statuses.x.state === 'auth_required' && !configuredPlatforms.includes('x');
 
   return (
     <header className="topbar">
@@ -89,25 +85,9 @@ export function TopBar({
                   aria-label={stateLabel}
                 />
               </button>
-
-              {platform === 'x' && status.state === 'auth_required' ? (
-                <button
-                  type="button"
-                  className="topbar-auth-btn"
-                  onClick={onOpenXSignIn}
-                >
-                  Sign in to X
-                </button>
-              ) : null}
             </div>
           );
         })}
-
-        {showStandaloneXAuth ? (
-          <button type="button" className="topbar-auth-btn" onClick={onOpenXSignIn}>
-            Sign in to X
-          </button>
-        ) : null}
       </div>
 
       <div className="topbar-actions">

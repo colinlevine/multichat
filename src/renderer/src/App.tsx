@@ -84,7 +84,12 @@ export function App() {
         return nextVis;
       });
     }
-    setMessages((prev) => clampMessages(prev, nextSettings.appearance.maxBufferMessages));
+    if (!hasAtLeastOnePlatform(nextSettings.platforms)) {
+      setMessages([]);
+      setSettingsModal((prev) => (prev.open ? { ...prev, open: false } : prev));
+    } else {
+      setMessages((prev) => clampMessages(prev, nextSettings.appearance.maxBufferMessages));
+    }
   }, []);
 
   useEffect(() => {
@@ -182,14 +187,6 @@ export function App() {
     setVisiblePlatforms((prev) => ({ ...prev, [platform]: !prev[platform] }));
   }, []);
 
-  const handleOpenXSignIn = useCallback(async () => {
-    await window.multichat.openXSignIn();
-  }, []);
-
-  const handleSignOutX = useCallback(async () => {
-    await window.multichat.signOutX();
-  }, []);
-
   const handleCopyToClipboard = useCallback(async (text: string) => {
     await window.multichat.copyToClipboard(text);
   }, []);
@@ -229,7 +226,6 @@ export function App() {
         statuses={statuses}
         visiblePlatforms={visiblePlatforms}
         onTogglePlatform={handleTogglePlatform}
-        onOpenXSignIn={() => void handleOpenXSignIn()}
         onOpenChannels={() => setSettingsModal({ open: true, tab: 'channels' })}
         onOpenSettings={() => setSettingsModal({ open: true, tab: 'appearance' })}
       />
@@ -246,13 +242,10 @@ export function App() {
         initialTab={settingsModal.tab}
         settings={settings}
         obsStatus={obsStatus}
-        xStatus={statuses.x}
         onClose={() => setSettingsModal((prev) => ({ ...prev, open: false }))}
         onSavePlatforms={handleUpdatePlatforms}
         onUpdateObs={handleUpdateObs}
         onUpdateAppearance={handleUpdateAppearance}
-        onOpenXSignIn={handleOpenXSignIn}
-        onSignOutX={handleSignOutX}
         onCopyToClipboard={handleCopyToClipboard}
       />
     </div>

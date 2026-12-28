@@ -6,7 +6,6 @@ import {
   ElectronXSessionBridge,
   XAdapter,
   X_AUTH_REQUIRED_DETAIL,
-  X_LOGIN_URL,
   X_SESSION_PARTITION,
   buildChatmanWsUrl,
   discoverBroadcastPublicly,
@@ -124,24 +123,16 @@ function createMockSessionBridge(
 ): {
   bridge: XSessionBridge;
   discoverSpy: ReturnType<typeof vi.fn<(handle: string) => Promise<XSessionDiscoveryResult>>>;
-  openAuthSpy: ReturnType<typeof vi.fn<() => Promise<void>>>;
-  clearAuthSpy: ReturnType<typeof vi.fn<() => Promise<void>>>;
 } {
   const discoverSpy = vi.fn<(handle: string) => Promise<XSessionDiscoveryResult>>(
     discoverImpl ?? (async () => ({ status: 'offline' })),
   );
-  const openAuthSpy = vi.fn<() => Promise<void>>(async () => undefined);
-  const clearAuthSpy = vi.fn<() => Promise<void>>(async () => undefined);
 
   return {
     bridge: {
       discoverLiveBroadcast: discoverSpy,
-      openAuthWindow: openAuthSpy,
-      clearAuthSession: clearAuthSpy,
     },
     discoverSpy,
-    openAuthSpy,
-    clearAuthSpy,
   };
 }
 
@@ -465,7 +456,7 @@ describe('XAdapter orchestration', () => {
     await adapter.disconnect();
   });
 
-  it('handles auth_required -> openAuthWindow() -> auto-retry -> connected flow', async () => {
+  it('emits auth_required when both public and hidden-window discovery hit a login wall', async () => {
     const sockets: MockWebSocket[] = [];
     const { fetchFn } = createChatmanAccessFetch({
       profileResponse: makeResponse({
@@ -476,16 +467,10 @@ describe('XAdapter orchestration', () => {
       roomId: '1AfterLogin123',
     });
 
-    let signedIn = false;
-    const { bridge, discoverSpy, openAuthSpy, clearAuthSpy } = createMockSessionBridge(async () => {
-      if (!signedIn) {
-        return { status: 'auth_required', detail: 'Login wall' };
-      }
-      return { status: 'found', broadcastId: '1AfterLogin123' };
-    });
-    openAuthSpy.mockImplementation(async () => {
-      signedIn = true;
-    });
+    const { bridge, discoverSpy } = createMockSessionBridge(async () => ({
+      status: 'auth_required',
+      detail: 'Login wall',
+    }));
 
     const adapter = new XAdapter({
       fetchFn,
@@ -510,22 +495,6 @@ describe('XAdapter orchestration', () => {
     });
     expect(sockets).toHaveLength(0);
 
-    // User clicks Sign in to X -> openAuthWindow resolves -> auto-retries discovery -> connects!
-    await adapter.openAuthWindow();
-    expect(openAuthSpy).toHaveBeenCalledTimes(1);
-    expect(discoverSpy).toHaveBeenCalledTimes(2);
-    expect(sockets).toHaveLength(1);
-
-    sockets[0].emitOpen();
-    expect(statuses.map((s) => s.state)).toEqual([
-      'connecting',
-      'auth_required',
-      'connecting',
-      'connected',
-    ]);
-
-    await adapter.clearAuthSession();
-    expect(clearAuthSpy).toHaveBeenCalledTimes(1);
     await adapter.disconnect();
   });
 
@@ -626,12 +595,10 @@ describe('XAdapter orchestration', () => {
 });
 
 describe('ElectronXSessionBridge with mocked Electron runtime', () => {
-  it('uses persist:x-session, enforces isolation flags, detects login wall, and supports auth window & session clear', async () => {
+  it('uses persist:x-session, enforces isolation flags, detects login wall, and discovers broadcasts', async () => {
     const createdOptions: Array<Record<string, unknown>> = [];
     const loadedUrls: string[] = [];
     let currentUrl = 'https://x.com/i/flow/login';
-    const clearStorageSpy = vi.fn(async () => undefined);
-    const clearCacheSpy = vi.fn(async () => undefined);
     let capturedBeforeRequest:
       | ((details: { url: string }, cb: (resp: Record<string, unknown>) => void) => void)
       | null = null;
@@ -654,27 +621,10 @@ describe('ElectronXSessionBridge with mocked Electron runtime', () => {
 
       async loadURL(url: string): Promise<void> {
         loadedUrls.push(url);
-        if (url === X_LOGIN_URL) {
-          // Simulate login completion and close
-          setTimeout(() => {
-            this.close();
-          }, 0);
-        }
       }
 
       isDestroyed(): boolean {
         return this.destroyed;
-      }
-
-      focus(): void {
-        // no-op
-      }
-
-      close(): void {
-        if (!this.destroyed) {
-          this.destroyed = true;
-          this.emit('closed');
-        }
       }
 
       destroy(): void {
@@ -691,11 +641,6 @@ describe('ElectronXSessionBridge with mocked Electron runtime', () => {
           capturedBeforeRequest = filterOrNull === null ? null : (listener ?? null);
         },
       },
-      cookies: {
-        get: async () => [{ name: 'auth_token', value: 'cookie-val' }],
-      },
-      clearStorageData: clearStorageSpy,
-      clearCache: clearCacheSpy,
     };
 
     const fromPartitionSpy = vi.fn(() => fakeSession);
@@ -725,31 +670,14 @@ describe('ElectronXSessionBridge with mocked Electron runtime', () => {
     });
     expect(capturedBeforeRequest).toBeNull();
 
-    // 2. Broadcast URL detection when authenticated
+    // 2. Broadcast URL detection
     currentUrl = 'https://x.com/i/broadcasts/1ElectronFound99';
     const foundResult = await bridge.discoverLiveBroadcast('someone');
     expect(foundResult).toEqual({
       status: 'found',
       broadcastId: '1ElectronFound99',
     });
-
-    // 3. Auth window opens visible login window on persist:x-session
-    await bridge.openAuthWindow();
-    expect(loadedUrls).toContain(X_LOGIN_URL);
-    expect(createdOptions[2]).toMatchObject({
-      show: true,
-      webPreferences: {
-        partition: X_SESSION_PARTITION,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
-
-    // 4. Clear auth session clears partition storage & cache
-    await bridge.clearAuthSession();
-    expect(clearStorageSpy).toHaveBeenCalledTimes(1);
-    expect(clearCacheSpy).toHaveBeenCalledTimes(1);
+    expect(loadedUrls).toContain('https://x.com/someone');
   });
 });
 

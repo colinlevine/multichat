@@ -142,16 +142,12 @@ export interface PlatformAdapter {
   onMessage(cb: (msg: RawPlatformMessage) => void): () => void;
   onDelete(cb: (ev: ChatDeleteEvent) => void): () => void;
   onStatus(cb: (status: PlatformStatus) => void): () => void;
-  openAuthWindow?(): Promise<void>;
-  clearAuthSession?(): Promise<void>;
 }
 
 export const IPC_CHANNELS = {
   GET_INITIAL_STATE: 'multichat:get-initial-state',
   UPDATE_SETTINGS: 'multichat:update-settings',
   UPDATE_PLATFORMS: 'multichat:update-platforms',
-  OPEN_X_SIGN_IN: 'multichat:open-x-sign-in',
-  SIGN_OUT_X: 'multichat:sign-out-x',
   COPY_TO_CLIPBOARD: 'multichat:copy-to-clipboard',
   CHAT_MESSAGE: 'multichat:chat-message',
   CHAT_DELETE: 'multichat:chat-delete',
@@ -176,8 +172,6 @@ export interface PreloadApi {
     appearance?: AppearanceSettingsPatch;
   }): Promise<{ settings: AppSettings; obsStatus: ObsServerStatus }>;
   updatePlatforms(platforms: PlatformConfig): Promise<AppSettings>;
-  openXSignIn(): Promise<void>;
-  signOutX(): Promise<void>;
   copyToClipboard(text: string): Promise<void>;
   onChatMessage(cb: (msg: ChatMessage) => void): () => void;
   onChatDelete(cb: (ev: ChatDeleteEvent) => void): () => void;

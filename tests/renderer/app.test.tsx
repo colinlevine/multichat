@@ -93,8 +93,6 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
       });
       return currentSettings;
     }),
-    openXSignIn: vi.fn(async () => {}),
-    signOutX: vi.fn(async () => {}),
     copyToClipboard: vi.fn(async () => {}),
     onChatMessage: vi.fn((cb) => {
       messageListeners.add(cb);
@@ -441,36 +439,35 @@ describe('multichat renderer UI', () => {
     expect(await screen.findByRole('button', { name: /copied!/i })).toBeInTheDocument();
   });
 
-  it('shows Sign in to X button when X status is auth_required and invokes openXSignIn', async () => {
+  it('clears all channels from Settings and returns cleanly to the setup screen', async () => {
     const mock = createMockMultichat({
       settings: {
         ...DEFAULT_SETTINGS,
-        platforms: { twitch: 'shroud', youtube: '', x: 'streamerx' },
+        platforms: { twitch: 'shroud', youtube: '@NASA', x: 'streamerx' },
       },
       statuses: {
         twitch: { platform: 'twitch', state: 'connected', target: 'shroud' },
-        youtube: { platform: 'youtube', state: 'idle', target: '' },
-        x: { platform: 'x', state: 'connecting', target: 'streamerx' },
+        youtube: { platform: 'youtube', state: 'connected', target: '@NASA' },
+        x: { platform: 'x', state: 'connected', target: 'streamerx' },
       },
     });
 
     render(<App />);
-    await screen.findByRole('button', { name: /x streamerx/i });
-    expect(screen.queryByRole('button', { name: /sign in to x/i })).not.toBeInTheDocument();
+    await screen.findByRole('button', { name: /twitch shroud/i });
 
-    act(() => {
-      mock.emitStatus({
-        platform: 'x',
-        state: 'auth_required',
-        target: 'streamerx',
-        detail: 'X login required',
+    fireEvent.click(screen.getByRole('button', { name: /^channels$/i }));
+    const clearBtn = screen.getByRole('button', { name: /clear all channels/i });
+    fireEvent.click(clearBtn);
+
+    await waitFor(() => {
+      expect(mock.api.updatePlatforms).toHaveBeenCalledWith({
+        twitch: '',
+        youtube: '',
+        x: '',
       });
     });
 
-    const signInBtn = screen.getByRole('button', { name: /sign in to x/i });
-    fireEvent.click(signInBtn);
-
-    expect(mock.api.openXSignIn).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('button', { name: /start multichat/i })).toBeDisabled();
   });
 
   it('pauses auto-scroll when scrolled up and honors maxBufferMessages bound', async () => {

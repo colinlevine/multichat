@@ -13,7 +13,11 @@ import {
   type PlatformStatus,
   type RawPlatformMessage,
 } from '../../shared/types';
-import { createIdleStatuses, DEFAULT_PLATFORMS } from '../../shared/validation';
+import {
+  createIdleStatuses,
+  DEFAULT_PLATFORMS,
+  hasAtLeastOnePlatform,
+} from '../../shared/validation';
 import { TwitchAdapter } from '../adapters/twitch';
 import { XAdapter } from '../adapters/x';
 import { YouTubeAdapter } from '../adapters/youtube';
@@ -163,6 +167,9 @@ export class ChatHub {
     return this.enqueueOp(async () => {
       const nextSettings = await this.settingsStore.updatePlatforms(platforms);
       this.settings = nextSettings;
+      if (!hasAtLeastOnePlatform(nextSettings.platforms)) {
+        this.messages = [];
+      }
       await this.reconcilePlatforms(nextSettings.platforms);
       this.emitSettingsChanged(nextSettings);
       return cloneSettings(nextSettings);
@@ -178,6 +185,9 @@ export class ChatHub {
       this.trimMessages();
 
       if (patch.platforms !== undefined) {
+        if (!hasAtLeastOnePlatform(nextSettings.platforms)) {
+          this.messages = [];
+        }
         await this.reconcilePlatforms(nextSettings.platforms);
       }
 
@@ -189,14 +199,6 @@ export class ChatHub {
         obsStatus: { ...obsStatus },
       };
     });
-  }
-
-  async openXSignIn(): Promise<void> {
-    await this.adapters.x.openAuthWindow?.();
-  }
-
-  async signOutX(): Promise<void> {
-    await this.adapters.x.clearAuthSession?.();
   }
 
   stop(): Promise<void> {

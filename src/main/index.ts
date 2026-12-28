@@ -62,8 +62,6 @@ function registerIpcHandlers(hub: ChatHub): void {
   ipcMain.handle(IPC_CHANNELS.UPDATE_PLATFORMS, (_event, platforms: PlatformConfig) =>
     hub.updatePlatforms(platforms),
   );
-  ipcMain.handle(IPC_CHANNELS.OPEN_X_SIGN_IN, () => hub.openXSignIn());
-  ipcMain.handle(IPC_CHANNELS.SIGN_OUT_X, () => hub.signOutX());
   ipcMain.handle(IPC_CHANNELS.COPY_TO_CLIPBOARD, (_event, text: string) => {
     clipboard.writeText(text);
   });

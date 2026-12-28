@@ -15,7 +15,7 @@ import { discoverBroadcastPublicly } from './x-discovery';
 import { ElectronXSessionBridge, type XSessionBridge } from './x-session-bridge';
 
 export const X_AUTH_REQUIRED_DETAIL =
-  'Sign in to X once for automatic @handle discovery, or paste an x.com/i/broadcasts/... URL';
+  'X blocked automatic @handle discovery — paste an x.com/i/broadcasts/... URL instead';
 
 export interface XAdapterOptions {
   fetchFn?: FetchLike;
@@ -48,7 +48,6 @@ export class XAdapter implements PlatformAdapter {
   private readonly deleteListeners = new Set<(ev: ChatDeleteEvent) => void>();
   private readonly statusListeners = new Set<(status: PlatformStatus) => void>();
 
-  private activeTarget = '';
   private connectionGen = 0;
   private chatmanClient: ChatmanClient | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,7 +92,6 @@ export class XAdapter implements PlatformAdapter {
 
     const normalized = normalizeXInput(target);
     if (!normalized) {
-      this.activeTarget = '';
       this.emitStatus({
         platform: 'x',
         state: 'idle',
@@ -102,7 +100,6 @@ export class XAdapter implements PlatformAdapter {
       return;
     }
 
-    this.activeTarget = normalized;
     const gen = this.connectionGen;
 
     this.emitStatus({
@@ -122,23 +119,11 @@ export class XAdapter implements PlatformAdapter {
 
   async disconnect(): Promise<void> {
     this.teardownActiveConnection();
-    this.activeTarget = '';
     this.emitStatus({
       platform: 'x',
       state: 'idle',
       target: '',
     });
-  }
-
-  async openAuthWindow(): Promise<void> {
-    await this.sessionBridge.openAuthWindow();
-    if (this.activeTarget) {
-      await this.connect(this.activeTarget);
-    }
-  }
-
-  async clearAuthSession(): Promise<void> {
-    await this.sessionBridge.clearAuthSession();
   }
 
   private teardownActiveConnection(): void {

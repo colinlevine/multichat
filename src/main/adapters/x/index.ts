@@ -36,7 +36,6 @@ export {
 
 export {
   ElectronXSessionBridge,
-  X_LOGIN_URL,
   X_SESSION_PARTITION,
   type ElectronXSessionBridgeOptions,
   type XSessionBridge,

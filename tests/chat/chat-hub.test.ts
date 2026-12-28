@@ -36,8 +36,6 @@ const TEST_TMP_ROOT = '/tmp/multichat-chat-hub';
 interface MockAdapterControls extends PlatformAdapter {
   readonly connectCalls: string[];
   readonly disconnectCount: number;
-  readonly openAuthCalls: number;
-  readonly clearAuthCalls: number;
   emitMessage(raw: RawPlatformMessage): void;
   emitDelete(ev: ChatDeleteEvent): void;
   emitStatus(status: PlatformStatus): void;
@@ -48,8 +46,6 @@ class MockPlatformAdapter implements MockAdapterControls {
   readonly platform: PlatformId;
   readonly connectCalls: string[] = [];
   disconnectCount = 0;
-  openAuthCalls = 0;
-  clearAuthCalls = 0;
 
   private readonly messageListeners = new Set<(msg: RawPlatformMessage) => void>();
   private readonly deleteListeners = new Set<(ev: ChatDeleteEvent) => void>();
@@ -94,14 +90,6 @@ class MockPlatformAdapter implements MockAdapterControls {
     return () => {
       this.statusListeners.delete(cb);
     };
-  }
-
-  async openAuthWindow(): Promise<void> {
-    this.openAuthCalls += 1;
-  }
-
-  async clearAuthSession(): Promise<void> {
-    this.clearAuthCalls += 1;
   }
 
   emitMessage(raw: RawPlatformMessage): void {
@@ -927,7 +915,7 @@ describe('ChatHub integration', () => {
     expect(obsStatuses[1]).toEqual({ running: false, url: null, port: null });
   });
 
-  it('delegates openXSignIn/signOutX and cleanly unsubscribes & shuts down on stop()', async () => {
+  it('clears buffered messages when all channels are cleared and cleanly shuts down on stop()', async () => {
     const filePath = await createTempSettingsPath();
     const { hub, adapters } = createTestHarness({ settingsFilePath: filePath });
 
@@ -935,15 +923,16 @@ describe('ChatHub integration', () => {
     await hub.updatePlatforms({ twitch: 'shroud', youtube: '@mkbhd', x: 'streamerx' });
     await hub.updateSettings({ obsOverlay: { enabled: true } });
 
+    adapters.twitch.emitMessage(makeRaw({ id: 'before-clear', text: 'hello' }));
+    expect(hub.getInitialState().messages).toHaveLength(1);
+
+    await hub.updatePlatforms({ twitch: '', youtube: '', x: '' });
+    expect(hub.getInitialState().messages).toEqual([]);
+
     expect(hub.getInitialState().obsStatus.running).toBe(true);
     expect(adapters.twitch.listenerCounts()).toEqual({ message: 1, delete: 1, status: 1 });
     expect(adapters.youtube.listenerCounts()).toEqual({ message: 1, delete: 1, status: 1 });
     expect(adapters.x.listenerCounts()).toEqual({ message: 1, delete: 1, status: 1 });
-
-    await hub.openXSignIn();
-    await hub.signOutX();
-    expect(adapters.x.openAuthCalls).toBe(1);
-    expect(adapters.x.clearAuthCalls).toBe(1);
 
     const messagesAfterStop: ChatMessage[] = [];
     const obsAfterStop: ObsServerStatus[] = [];
@@ -952,9 +941,9 @@ describe('ChatHub integration', () => {
 
     await hub.stop();
 
-    expect(adapters.twitch.disconnectCount).toBe(1);
-    expect(adapters.youtube.disconnectCount).toBe(1);
-    expect(adapters.x.disconnectCount).toBe(1);
+    expect(adapters.twitch.disconnectCount).toBe(2);
+    expect(adapters.youtube.disconnectCount).toBe(2);
+    expect(adapters.x.disconnectCount).toBe(2);
     expect(adapters.twitch.listenerCounts()).toEqual({ message: 0, delete: 0, status: 0 });
     expect(adapters.youtube.listenerCounts()).toEqual({ message: 0, delete: 0, status: 0 });
     expect(adapters.x.listenerCounts()).toEqual({ message: 0, delete: 0, status: 0 });

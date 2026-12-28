@@ -5,7 +5,6 @@ import type {
 import { extractFirstBroadcastIdFromText, isXLoginUrl } from './x-discovery';
 
 export const X_SESSION_PARTITION = 'persist:x-session';
-export const X_LOGIN_URL = 'https://x.com/i/flow/login';
 
 export type XSessionDiscoveryResult =
   | {
@@ -22,8 +21,6 @@ export type XSessionDiscoveryResult =
 
 export interface XSessionBridge {
   discoverLiveBroadcast(handle: string): Promise<XSessionDiscoveryResult>;
-  openAuthWindow(): Promise<void>;
-  clearAuthSession(): Promise<void>;
   dispose?(): Promise<void>;
 }
 
@@ -51,19 +48,6 @@ async function defaultLoadElectron(): Promise<ElectronRuntime> {
     BrowserWindow: electron.BrowserWindow,
     session: electron.session,
   };
-}
-
-function isAuthFlowUrl(url: string): boolean {
-  if (isXLoginUrl(url)) {
-    return true;
-  }
-  return /(?:^|https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com))\/(?:i\/flow\/signup|account\/access|logout)(?:[/?#]|$)/i.test(
-    url.trim(),
-  );
-}
-
-function isXDomainUrl(url: string): boolean {
-  return /^https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)(?:\/|$)/i.test(url.trim());
 }
 
 const DOM_INSPECTION_SCRIPT = `(() => {
@@ -99,8 +83,6 @@ export class ElectronXSessionBridge implements XSessionBridge {
   private readonly hydrationDelayMs: number;
   private readonly loadElectron: () => Promise<ElectronRuntime>;
 
-  private activeAuthPromise: Promise<void> | null = null;
-  private activeAuthWindow: ElectronBrowserWindow | null = null;
   private readonly hiddenWindows = new Set<ElectronBrowserWindow>();
 
   constructor(options: ElectronXSessionBridgeOptions = {}) {
@@ -262,88 +244,7 @@ export class ElectronXSessionBridge implements XSessionBridge {
     }
   }
 
-  async openAuthWindow(): Promise<void> {
-    if (this.activeAuthPromise) {
-      if (this.activeAuthWindow && !this.activeAuthWindow.isDestroyed()) {
-        this.activeAuthWindow.focus();
-      }
-      return this.activeAuthPromise;
-    }
-
-    const runtime = await this.loadElectron();
-    const ses = runtime.session.fromPartition(this.partition);
-
-    this.activeAuthPromise = new Promise<void>((resolve) => {
-      const authWin = new runtime.BrowserWindow({
-        show: true,
-        width: 520,
-        height: 740,
-        title: 'Sign in to X',
-        autoHideMenuBar: true,
-        webPreferences: {
-          partition: this.partition,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-        },
-      });
-      this.activeAuthWindow = authWin;
-
-      let settled = false;
-      const finish = (): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        this.activeAuthWindow = null;
-        this.activeAuthPromise = null;
-        resolve();
-      };
-
-      const checkAuthenticated = async (url: string): Promise<void> => {
-        if (settled || !isXDomainUrl(url) || isAuthFlowUrl(url)) {
-          return;
-        }
-        try {
-          const cookies = await ses.cookies.get({ name: 'auth_token' });
-          if (cookies.length > 0 && !authWin.isDestroyed()) {
-            authWin.close();
-          }
-        } catch {
-          // Ignore cookie read errors; user can still close window manually.
-        }
-      };
-
-      authWin.webContents.on('did-navigate', (_event, url) => {
-        void checkAuthenticated(url);
-      });
-      authWin.webContents.on('did-navigate-in-page', (_event, url) => {
-        void checkAuthenticated(url);
-      });
-      authWin.on('closed', finish);
-
-      void authWin.loadURL(X_LOGIN_URL).catch(() => {
-        // If navigation fails or is aborted by close, allow closed handler to resolve.
-      });
-    });
-
-    return this.activeAuthPromise;
-  }
-
-  async clearAuthSession(): Promise<void> {
-    const runtime = await this.loadElectron();
-    const ses = runtime.session.fromPartition(this.partition);
-    await ses.clearStorageData();
-    await ses.clearCache();
-  }
-
   async dispose(): Promise<void> {
-    if (this.activeAuthWindow && !this.activeAuthWindow.isDestroyed()) {
-      this.activeAuthWindow.destroy();
-    }
-    this.activeAuthWindow = null;
-    this.activeAuthPromise = null;
-
     for (const win of this.hiddenWindows) {
       if (!win.isDestroyed()) {
         win.destroy();
