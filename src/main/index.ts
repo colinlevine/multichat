@@ -7,6 +7,7 @@ import type { SettingsPatch } from './config';
 let mainWindow: BrowserWindow | null = null;
 let chatHub: ChatHub | null = null;
 let isQuitting = false;
+let hasCreatedMainWindow = false;
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -34,6 +35,15 @@ function createMainWindow(): BrowserWindow {
   if (process.platform !== 'darwin') {
     win.removeMenu();
   }
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -71,10 +81,12 @@ app.whenReady().then(async () => {
   });
   registerIpcHandlers(chatHub);
   await chatHub.start();
+  hasCreatedMainWindow = true;
   mainWindow = createMainWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
+      hasCreatedMainWindow = true;
       mainWindow = createMainWindow();
     }
   });
@@ -90,7 +102,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && hasCreatedMainWindow) {
     app.quit();
   }
 });
