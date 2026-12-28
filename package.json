@@ -2,6 +2,7 @@
   "name": "multichat",
   "version": "0.1.0",
   "description": "Cross-platform real-time multi-stream chat viewer for Twitch, YouTube, and X with 7TV/BTTV/FFZ emotes and OBS browser source",
+  "author": "Colin Levine <89605627+colinlevine@users.noreply.github.com>",
   "main": "./out/main/index.js",
   "engines": {
     "node": ">=22.12.0"
