@@ -106,7 +106,7 @@ export class ElectronXSessionBridge implements XSessionBridge {
   constructor(options: ElectronXSessionBridgeOptions = {}) {
     this.partition = options.partition ?? X_SESSION_PARTITION;
     this.discoveryTimeoutMs = options.discoveryTimeoutMs ?? 15_000;
-    this.hydrationDelayMs = options.hydrationDelayMs ?? 1500;
+    this.hydrationDelayMs = options.hydrationDelayMs ?? 3500;
     this.loadElectron = options.loadElectron ?? defaultLoadElectron;
   }
 

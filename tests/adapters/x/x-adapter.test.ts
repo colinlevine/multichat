@@ -13,6 +13,7 @@ import {
   extractBroadcastIdsFromText,
   isXLoginUrl,
   parseChatmanFrame,
+  parseXLiveChatLine,
   type ChatmanWebSocket,
   type FetchLike,
   type FetchResponseLike,
@@ -749,5 +750,178 @@ describe('ElectronXSessionBridge with mocked Electron runtime', () => {
     await bridge.clearAuthSession();
     expect(clearStorageSpy).toHaveBeenCalledTimes(1);
     expect(clearCacheSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('X 2026 api.x.com/live-chat NDJSON streaming', () => {
+  it('parses NDJSON live-chat lines with badges, nanosecond timestamps, and backfill flags', () => {
+    const backfill = parseXLiveChatLine(
+      JSON.stringify({
+        ts: '1798473034998000000',
+        chatType: 1,
+        userId: '834983396782698496',
+        message: 'Old backfill line',
+        isModerator: true,
+        userInfo: {
+          displayName: 'Blerp',
+          username: 'blerp',
+          isBlueVerified: true,
+        },
+        isBackfill: true,
+      }),
+    );
+
+    expect(backfill.isBackfill).toBe(true);
+    expect(backfill.message).toMatchObject({
+      platform: 'x',
+      authorName: 'blerp',
+      authorDisplayName: 'Blerp',
+      text: 'Old backfill line',
+      timestamp: 1798473034998,
+    });
+    expect(backfill.message?.badges.map((b) => b.id)).toEqual(['x-verified', 'x-moderator']);
+
+    const nonChat = parseXLiveChatLine(JSON.stringify({ chatType: 2, message: 'heart' }));
+    expect(nonChat.message).toBeNull();
+  });
+
+  it('connects via guest token -> broadcasts/show -> live_video_stream/status -> /live-chat NDJSON and skips backfill', async () => {
+    const encoder = new TextEncoder();
+    const chunks = [
+      encoder.encode(
+        `${JSON.stringify({
+          ts: '1798473034000000000',
+          chatType: 1,
+          userId: '1',
+          message: 'Backfill message',
+          userInfo: { displayName: 'Old', username: 'olduser' },
+          isBackfill: true,
+        })}\n`,
+      ),
+      encoder.encode(
+        `${JSON.stringify({
+          ts: '1798473099000000000',
+          chatType: 1,
+          userId: '2',
+          message: 'Live hello X!',
+          userInfo: { displayName: 'Live User', username: 'liveuser', isBlueVerified: true },
+        })}\n`,
+      ),
+    ];
+
+    let readIndex = 0;
+    let releaseStream = (): void => {};
+    const streamBody = {
+      getReader: () => ({
+        read: async () => {
+          if (readIndex < chunks.length) {
+            return { value: chunks[readIndex++], done: false };
+          }
+          await new Promise<void>((resolve) => {
+            releaseStream = resolve;
+          });
+          return { value: undefined, done: true };
+        },
+        cancel: async () => {
+          releaseStream();
+        },
+      }),
+    };
+
+    const fetchFn: FetchLike = async (url) => {
+      if (url.includes('guest/activate.json')) {
+        return makeResponse({ body: { guest_token: 'gt-999' } });
+      }
+      if (url.includes('broadcasts/show.json')) {
+        return makeResponse({
+          body: {
+            broadcasts: {
+              '2NgddNAyrolOmz': {
+                id: '2NgddNAyrolOmz',
+                state: 'RUNNING',
+                media_key: '28_123456',
+              },
+            },
+          },
+        });
+      }
+      if (url.includes('live_video_stream/status/28_123456')) {
+        return makeResponse({
+          body: {
+            sessionId: '987654321',
+            chatToken: 'unused-chat-tok',
+          },
+        });
+      }
+      if (url.includes('/live-chat?broadcastId=2NgddNAyrolOmz&sessionId=987654321')) {
+        return {
+          ok: true,
+          status: 200,
+          body: streamBody,
+          text: async () => '',
+          json: async () => ({}),
+        };
+      }
+      return makeResponse({ status: 404, ok: false });
+    };
+
+    const adapter = new XAdapter({ fetchFn });
+    const statuses: PlatformStatus[] = [];
+    const messages: RawPlatformMessage[] = [];
+    adapter.onStatus((s) => statuses.push(s));
+    adapter.onMessage((m) => messages.push(m));
+
+    await adapter.connect('https://x.com/i/broadcasts/2NgddNAyrolOmz');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(statuses.some((s) => s.state === 'connected')).toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      platform: 'x',
+      authorName: 'liveuser',
+      authorDisplayName: 'Live User',
+      text: 'Live hello X!',
+    });
+
+    await adapter.disconnect();
+    releaseStream();
+  });
+
+  it('transitions to waiting_for_live when handle discovery finds an ENDED broadcast', async () => {
+    const fetchFn: FetchLike = async (url) => {
+      if (url.includes('syndication.twitter.com')) {
+        return makeResponse({ text: 'https://x.com/i/broadcasts/1OldEnded123' });
+      }
+      if (url.includes('guest/activate.json')) {
+        return makeResponse({ body: { guest_token: 'gt-111' } });
+      }
+      if (url.includes('broadcasts/show.json')) {
+        return makeResponse({
+          body: {
+            broadcasts: {
+              '1OldEnded123': {
+                id: '1OldEnded123',
+                state: 'ENDED',
+                media_key: '28_999',
+              },
+            },
+          },
+        });
+      }
+      return makeResponse({ status: 404, ok: false });
+    };
+
+    const adapter = new XAdapter({ fetchFn, pollIntervalMs: 60_000 });
+    const statuses: PlatformStatus[] = [];
+    adapter.onStatus((s) => statuses.push(s));
+
+    await adapter.connect('@SomeStreamer');
+    expect(statuses[statuses.length - 1]).toMatchObject({
+      platform: 'x',
+      state: 'waiting_for_live',
+      target: 'SomeStreamer',
+    });
+
+    await adapter.disconnect();
   });
 });

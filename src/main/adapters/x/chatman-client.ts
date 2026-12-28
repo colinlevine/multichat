@@ -1,10 +1,20 @@
 import WebSocket from 'ws';
 import type { ChatBadge, RawPlatformMessage } from '../../../shared/types';
 
+export interface ReadableStreamReaderLike {
+  read(): Promise<{ value?: Uint8Array; done: boolean }>;
+  cancel?(): Promise<unknown>;
+}
+
+export interface ReadableBodyLike {
+  getReader(): ReadableStreamReaderLike;
+}
+
 export interface FetchResponseLike {
   ok: boolean;
   status: number;
   url?: string;
+  body?: ReadableBodyLike | null;
   text(): Promise<string>;
   json(): Promise<unknown>;
 }
@@ -16,6 +26,7 @@ export type FetchLike = (
     headers?: Record<string, string>;
     body?: string;
     redirect?: 'follow' | 'manual' | 'error';
+    signal?: AbortSignal;
   },
 ) => Promise<FetchResponseLike>;
 
@@ -39,6 +50,21 @@ export interface ChatAccessInfo {
   roomId: string;
 }
 
+export interface XNdjsonStreamAccess {
+  mode: 'ndjson';
+  broadcastId: string;
+  sessionId: string;
+  guestToken: string;
+  broadcastState?: string;
+}
+
+export interface XWsStreamAccess {
+  mode: 'ws';
+  access: ChatAccessInfo;
+}
+
+export type ResolvedXChatAccess = XNdjsonStreamAccess | XWsStreamAccess;
+
 export interface ResolveChatAccessOptions {
   broadcastId: string;
   chatToken?: string;
@@ -60,16 +86,39 @@ export interface ChatmanClientOptions {
   wsFactory?: WebSocketFactory;
   baseReconnectMs?: number;
   maxReconnectMs?: number;
+  includeBackfill?: boolean;
   onMessage: (message: RawPlatformMessage) => void;
   onConnected?: () => void;
   onDisconnected?: (info: { code: number; willReconnect: boolean }) => void;
   onError?: (error: Error) => void;
 }
 
+export const X_WEB_BEARER_TOKEN =
+  'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
+export const X_DEFAULT_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+export const X_GUEST_ACTIVATE_URL = 'https://api.x.com/1.1/guest/activate.json';
+export const X_BROADCAST_SHOW_URL = 'https://api.x.com/1.1/broadcasts/show.json';
+export const X_LIVE_STREAM_STATUS_URL = 'https://api.x.com/1.1/live_video_stream/status/';
+export const X_LIVE_CHAT_STREAM_URL = 'https://api.x.com/live-chat';
+
 export const DEFAULT_CHATMAN_ENDPOINT = 'wss://prod-chatman-ancillary-us-east-1.pscp.tv';
 const ACCESS_VIDEO_PUBLIC_URL = 'https://proxsee.pscp.tv/api/v2/accessVideoPublic';
-const ACCESS_CHAT_PUBLIC_URL = 'https://proxsee.pscp.tv/api/v2/accessChatPublic';
+const ACCESS_CHAT_PUBLIC_URLS = [
+  'https://proxsee-cf.pscp.tv/api/v2/accessChatPublic',
+  'https://proxsee.pscp.tv/api/v2/accessChatPublic',
+];
 const CHATMAN_PATH = '/chatapi/v1/chatnow';
+
+export class BroadcastEndedError extends Error {
+  readonly broadcastId: string;
+
+  constructor(broadcastId: string) {
+    super(`X broadcast ${broadcastId} has ended`);
+    this.name = 'BroadcastEndedError';
+    this.broadcastId = broadcastId;
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -152,6 +201,79 @@ export function createChatmanJoinFrame(room: string): string {
 
 let fallbackMessageSeq = 0;
 
+export interface ParsedXLiveChatLine {
+  message: RawPlatformMessage | null;
+  isBackfill: boolean;
+}
+
+export function parseXLiveChatLine(rawLine: string, nowMs = Date.now()): ParsedXLiveChatLine {
+  const trimmed = rawLine.trim();
+  if (!trimmed) {
+    return { message: null, isBackfill: false };
+  }
+
+  const parsed = parseJsonSafe(trimmed);
+  if (!isRecord(parsed)) {
+    return { message: null, isBackfill: false };
+  }
+
+  const isBackfill = parsed.isBackfill === true;
+  const chatType = asFiniteNumber(parsed.chatType);
+  if (chatType !== undefined && chatType !== 1) {
+    return { message: null, isBackfill };
+  }
+
+  const text = asNonEmptyString(parsed.message);
+  if (!text) {
+    return { message: null, isBackfill };
+  }
+
+  const userInfo = isRecord(parsed.userInfo) ? parsed.userInfo : {};
+  const rawUsername =
+    asNonEmptyString(userInfo.username) ??
+    asNonEmptyString(parsed.username) ??
+    asNonEmptyString(parsed.userId) ??
+    'x_user';
+  const authorName = rawUsername.replace(/^@+/, '');
+  const authorDisplayName = asNonEmptyString(userInfo.displayName) ?? authorName;
+
+  const badges: ChatBadge[] = [];
+  if (userInfo.isBlueVerified === true || userInfo.verified === true) {
+    badges.push({
+      id: 'x-verified',
+      label: 'Verified',
+      color: '#1d9bf0',
+    });
+  }
+  if (parsed.isModerator === true || userInfo.isModerator === true) {
+    badges.push({
+      id: 'x-moderator',
+      label: 'Moderator',
+      color: '#00ba7c',
+    });
+  }
+
+  const timestamp = normalizePeriscopeTimestamp(parsed.ts ?? parsed.timestamp, nowMs);
+  fallbackMessageSeq += 1;
+  const id =
+    asNonEmptyString(parsed.id) ??
+    asNonEmptyString(parsed.uuid) ??
+    `x-${timestamp}-${asNonEmptyString(parsed.userId) ?? authorName}-${fallbackMessageSeq}`;
+
+  return {
+    isBackfill,
+    message: {
+      id,
+      platform: 'x',
+      authorName,
+      authorDisplayName,
+      badges,
+      text,
+      timestamp,
+    },
+  };
+}
+
 export function parseChatmanFrame(rawFrame: string, nowMs = Date.now()): RawPlatformMessage | null {
   const outer = parseJsonSafe(rawFrame);
   if (!isRecord(outer)) {
@@ -217,9 +339,6 @@ export function parseChatmanFrame(rawFrame: string, nowMs = Date.now()): RawPlat
     asNonEmptyString(bodyObj?.display_name) ??
     authorName;
 
-  const profileImageUrl =
-    asNonEmptyString(sender.profile_image_url) ?? asNonEmptyString(bodyObj?.profileImageURL);
-
   const badges: ChatBadge[] = [];
   if (sender.verified === true || bodyObj?.verified === true) {
     badges.push({
@@ -248,9 +367,6 @@ export function parseChatmanFrame(rawFrame: string, nowMs = Date.now()): RawPlat
   fallbackMessageSeq += 1;
   const id = rawId ?? `x-${timestamp}-${fallbackMessageSeq}`;
 
-  // Touch profileImageUrl only when valid so callers/protocol fields stay validated without polluting badges.
-  void profileImageUrl;
-
   return {
     id,
     platform: 'x',
@@ -263,7 +379,7 @@ export function parseChatmanFrame(rawFrame: string, nowMs = Date.now()): RawPlat
 }
 
 function defaultFetch(): FetchLike {
-  return (input, init) => fetch(input, init);
+  return (input, init) => fetch(input, init) as Promise<FetchResponseLike>;
 }
 
 function defaultWsFactory(url: string): ChatmanWebSocket {
@@ -283,105 +399,301 @@ function rawWsDataToString(data: RawWsData): string {
   return Buffer.from(data).toString('utf8');
 }
 
-export async function resolveBroadcastChatAccess(
-  options: ResolveChatAccessOptions,
+function xApiHeaders(guestToken?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${X_WEB_BEARER_TOKEN}`,
+    'User-Agent': X_DEFAULT_USER_AGENT,
+    Origin: 'https://x.com',
+    Referer: 'https://x.com/',
+    Accept: 'application/json',
+  };
+  if (guestToken) {
+    headers['x-guest-token'] = guestToken;
+  }
+  return headers;
+}
+
+export async function activateXGuestToken(fetchFn: FetchLike = defaultFetch()): Promise<string> {
+  const res = await fetchFn(X_GUEST_ACTIVATE_URL, {
+    method: 'POST',
+    headers: {
+      ...xApiHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+  });
+
+  if (!res.ok) {
+    throw new Error(`X guest token activation failed (HTTP ${res.status})`);
+  }
+
+  const json = await res.json();
+  const guestToken = isRecord(json) ? asNonEmptyString(json.guest_token) : undefined;
+  if (!guestToken) {
+    throw new Error('X guest token response missing guest_token');
+  }
+  return guestToken;
+}
+
+export async function exchangePeriscopeChatToken(
+  broadcastId: string,
+  chatToken: string,
+  fetchFn: FetchLike = defaultFetch(),
+  fallbackEndpoint?: string,
+  fallbackRoomId?: string,
 ): Promise<ChatAccessInfo> {
+  let lastError: Error | null = null;
+
+  for (const url of ACCESS_CHAT_PUBLIC_URLS) {
+    try {
+      const chatRes = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+          Accept: '*/*',
+          Origin: 'https://x.com',
+          Referer: 'https://x.com/',
+          'Content-Type': 'application/json',
+          'User-Agent': X_DEFAULT_USER_AGENT,
+          'x-periscope-user-agent': 'Twitter/m5',
+          'x-attempt': '1',
+          'x-idempotence': `${Date.now()}`,
+        },
+        body: JSON.stringify({ chat_token: chatToken }),
+      });
+
+      if (!chatRes.ok) {
+        lastError = new Error(`X chat access token request failed (HTTP ${chatRes.status})`);
+        continue;
+      }
+
+      const chatJson = await chatRes.json();
+      if (!isRecord(chatJson)) {
+        lastError = new Error('Invalid response from X chat access endpoint');
+        continue;
+      }
+
+      const accessToken =
+        asNonEmptyString(chatJson.access_token) ?? asNonEmptyString(chatJson.replay_access_token);
+      if (!accessToken) {
+        lastError = new Error('X chat access response missing access_token');
+        continue;
+      }
+
+      const endpoint = buildChatmanWsUrl(
+        asNonEmptyString(chatJson.endpoint) ??
+          asNonEmptyString(chatJson.replay_endpoint) ??
+          fallbackEndpoint ??
+          DEFAULT_CHATMAN_ENDPOINT,
+      );
+      const roomId = asNonEmptyString(chatJson.room_id) ?? fallbackRoomId ?? broadcastId;
+
+      return { accessToken, endpoint, roomId };
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  throw lastError ?? new Error('X chat access token request failed');
+}
+
+export async function resolveXStreamAccess(
+  options: ResolveChatAccessOptions,
+): Promise<ResolvedXChatAccess> {
   const { broadcastId } = options;
 
   if (options.accessToken) {
     return {
-      accessToken: options.accessToken,
-      endpoint: buildChatmanWsUrl(options.endpoint ?? DEFAULT_CHATMAN_ENDPOINT),
-      roomId: options.roomId ?? broadcastId,
+      mode: 'ws',
+      access: {
+        accessToken: options.accessToken,
+        endpoint: buildChatmanWsUrl(options.endpoint ?? DEFAULT_CHATMAN_ENDPOINT),
+        roomId: options.roomId ?? broadcastId,
+      },
     };
   }
 
   const fetchFn = options.fetchFn ?? defaultFetch();
-  let chatToken = options.chatToken;
-  let videoEndpoint = options.endpoint;
-  let videoRoomId = options.roomId;
 
-  if (!chatToken) {
-    const videoRes = await fetchFn(
-      `${ACCESS_VIDEO_PUBLIC_URL}?broadcast_id=${encodeURIComponent(broadcastId)}`,
+  if (options.chatToken) {
+    const access = await exchangePeriscopeChatToken(
+      broadcastId,
+      options.chatToken,
+      fetchFn,
+      options.endpoint,
+      options.roomId,
+    );
+    return { mode: 'ws', access };
+  }
+
+  // Primary 2026 X live-chat flow: guest token -> broadcasts/show.json -> live_video_stream/status -> /live-chat NDJSON
+  let primaryError: Error | null = null;
+  try {
+    const guestToken = await activateXGuestToken(fetchFn);
+    const showRes = await fetchFn(
+      `${X_BROADCAST_SHOW_URL}?ids=${encodeURIComponent(broadcastId)}`,
       {
         method: 'GET',
-        headers: {
-          Accept: 'application/json',
-        },
+        headers: xApiHeaders(guestToken),
       },
     );
 
-    if (!videoRes.ok) {
-      throw new Error(`X broadcast metadata lookup failed (HTTP ${videoRes.status})`);
+    if (!showRes.ok) {
+      throw new Error(`X broadcast show lookup failed (HTTP ${showRes.status})`);
     }
 
-    const videoJson = await videoRes.json();
-    if (!isRecord(videoJson)) {
-      throw new Error('Invalid response from X broadcast metadata endpoint');
+    const showJson = await showRes.json();
+    const broadcastsMap =
+      isRecord(showJson) && isRecord(showJson.broadcasts) ? showJson.broadcasts : undefined;
+    const broadcast = broadcastsMap && isRecord(broadcastsMap[broadcastId])
+      ? broadcastsMap[broadcastId]
+      : undefined;
+
+    if (!broadcast) {
+      throw new Error(`X broadcast ${broadcastId} not found`);
     }
 
-    const directAccessToken = asNonEmptyString(videoJson.access_token);
-    if (directAccessToken) {
+    const state = asNonEmptyString(broadcast.state)?.toUpperCase();
+    if (state === 'ENDED' || state === 'TIMED_OUT') {
+      throw new BroadcastEndedError(broadcastId);
+    }
+
+    const mediaKey = asNonEmptyString(broadcast.media_key);
+    if (!mediaKey) {
+      throw new Error('X broadcast metadata missing media_key');
+    }
+
+    const statusRes = await fetchFn(
+      `${X_LIVE_STREAM_STATUS_URL}${encodeURIComponent(mediaKey)}`,
+      {
+        method: 'GET',
+        headers: xApiHeaders(guestToken),
+      },
+    );
+
+    if (!statusRes.ok) {
+      throw new Error(`X live stream status lookup failed (HTTP ${statusRes.status})`);
+    }
+
+    const statusJson = await statusRes.json();
+    if (!isRecord(statusJson)) {
+      throw new Error('Invalid X live stream status response');
+    }
+
+    const sessionId = asNonEmptyString(statusJson.sessionId);
+    if (sessionId) {
       return {
-        accessToken: directAccessToken,
-        endpoint: buildChatmanWsUrl(
-          asNonEmptyString(videoJson.endpoint) ?? videoEndpoint ?? DEFAULT_CHATMAN_ENDPOINT,
-        ),
-        roomId: asNonEmptyString(videoJson.room_id) ?? videoRoomId ?? broadcastId,
+        mode: 'ndjson',
+        broadcastId,
+        sessionId,
+        guestToken,
+        broadcastState: state,
       };
     }
 
-    const broadcastRecord = isRecord(videoJson.broadcast) ? videoJson.broadcast : undefined;
-    chatToken =
-      asNonEmptyString(videoJson.chat_token) ?? asNonEmptyString(broadcastRecord?.chat_token);
-    videoEndpoint =
-      asNonEmptyString(videoJson.endpoint) ??
-      asNonEmptyString(videoJson.chat_man_endpoint) ??
-      videoEndpoint;
-    videoRoomId =
-      asNonEmptyString(videoJson.room_id) ??
-      asNonEmptyString(broadcastRecord?.id) ??
-      videoRoomId;
-
-    if (!chatToken) {
-      throw new Error('X broadcast did not expose a public chat token');
+    const chatToken = asNonEmptyString(statusJson.chatToken);
+    if (chatToken) {
+      const access = await exchangePeriscopeChatToken(
+        broadcastId,
+        chatToken,
+        fetchFn,
+        options.endpoint,
+        options.roomId,
+      );
+      return { mode: 'ws', access };
     }
+
+    throw new Error('X live stream status missing sessionId and chatToken');
+  } catch (error) {
+    if (error instanceof BroadcastEndedError) {
+      throw error;
+    }
+    primaryError = error instanceof Error ? error : new Error(String(error));
   }
 
-  const chatRes = await fetchFn(ACCESS_CHAT_PUBLIC_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+  // Fallback: legacy Periscope accessVideoPublic -> accessChatPublic
+  try {
+    const access = await resolveLegacyPeriscopeAccess(options, fetchFn);
+    return { mode: 'ws', access };
+  } catch {
+    throw primaryError ?? new Error('X broadcast metadata lookup failed');
+  }
+}
+
+async function resolveLegacyPeriscopeAccess(
+  options: ResolveChatAccessOptions,
+  fetchFn: FetchLike,
+): Promise<ChatAccessInfo> {
+  const { broadcastId } = options;
+  const videoRes = await fetchFn(
+    `${ACCESS_VIDEO_PUBLIC_URL}?broadcast_id=${encodeURIComponent(broadcastId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
     },
-    body: JSON.stringify({ chat_token: chatToken }),
-  });
-
-  if (!chatRes.ok) {
-    throw new Error(`X chat access token request failed (HTTP ${chatRes.status})`);
-  }
-
-  const chatJson = await chatRes.json();
-  if (!isRecord(chatJson)) {
-    throw new Error('Invalid response from X chat access endpoint');
-  }
-
-  const accessToken = asNonEmptyString(chatJson.access_token);
-  if (!accessToken) {
-    throw new Error('X chat access response missing access_token');
-  }
-
-  const endpoint = buildChatmanWsUrl(
-    asNonEmptyString(chatJson.endpoint) ?? videoEndpoint ?? DEFAULT_CHATMAN_ENDPOINT,
   );
-  const roomId = asNonEmptyString(chatJson.room_id) ?? videoRoomId ?? broadcastId;
 
-  return {
-    accessToken,
-    endpoint,
-    roomId,
-  };
+  if (!videoRes.ok) {
+    throw new Error(`X broadcast metadata lookup failed (HTTP ${videoRes.status})`);
+  }
+
+  const videoJson = await videoRes.json();
+  if (!isRecord(videoJson)) {
+    throw new Error('Invalid response from X broadcast metadata endpoint');
+  }
+
+  const directAccessToken = asNonEmptyString(videoJson.access_token);
+  if (directAccessToken) {
+    return {
+      accessToken: directAccessToken,
+      endpoint: buildChatmanWsUrl(
+        asNonEmptyString(videoJson.endpoint) ?? options.endpoint ?? DEFAULT_CHATMAN_ENDPOINT,
+      ),
+      roomId: asNonEmptyString(videoJson.room_id) ?? options.roomId ?? broadcastId,
+    };
+  }
+
+  const broadcastRecord = isRecord(videoJson.broadcast) ? videoJson.broadcast : undefined;
+  const chatToken =
+    asNonEmptyString(videoJson.chat_token) ?? asNonEmptyString(broadcastRecord?.chat_token);
+  const videoEndpoint =
+    asNonEmptyString(videoJson.endpoint) ??
+    asNonEmptyString(videoJson.chat_man_endpoint) ??
+    options.endpoint;
+  const videoRoomId =
+    asNonEmptyString(videoJson.room_id) ??
+    asNonEmptyString(broadcastRecord?.id) ??
+    options.roomId;
+
+  if (!chatToken) {
+    throw new Error('X broadcast did not expose a public chat token');
+  }
+
+  return exchangePeriscopeChatToken(broadcastId, chatToken, fetchFn, videoEndpoint, videoRoomId);
+}
+
+export async function resolveBroadcastChatAccess(
+  options: ResolveChatAccessOptions,
+): Promise<ChatAccessInfo> {
+  if (options.accessToken) {
+    return {
+      accessToken: options.accessToken,
+      endpoint: buildChatmanWsUrl(options.endpoint ?? DEFAULT_CHATMAN_ENDPOINT),
+      roomId: options.roomId ?? options.broadcastId,
+    };
+  }
+  const fetchFn = options.fetchFn ?? defaultFetch();
+  if (options.chatToken) {
+    return exchangePeriscopeChatToken(
+      options.broadcastId,
+      options.chatToken,
+      fetchFn,
+      options.endpoint,
+      options.roomId,
+    );
+  }
+  return resolveLegacyPeriscopeAccess(options, fetchFn);
 }
 
 export class ChatmanClient {
@@ -390,12 +702,14 @@ export class ChatmanClient {
   private readonly wsFactory: WebSocketFactory;
   private readonly baseReconnectMs: number;
   private readonly maxReconnectMs: number;
+  private readonly includeBackfill: boolean;
 
   private ws: ChatmanWebSocket | null = null;
+  private streamAbort: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private closed = false;
-  private lastAccess: ChatAccessInfo | null = null;
+  private lastWsAccess: ChatAccessInfo | null = null;
 
   constructor(options: ChatmanClientOptions) {
     this.options = options;
@@ -403,6 +717,7 @@ export class ChatmanClient {
     this.wsFactory = options.wsFactory ?? defaultWsFactory;
     this.baseReconnectMs = options.baseReconnectMs ?? 1000;
     this.maxReconnectMs = options.maxReconnectMs ?? 30_000;
+    this.includeBackfill = options.includeBackfill ?? false;
   }
 
   async connect(): Promise<void> {
@@ -410,7 +725,7 @@ export class ChatmanClient {
       return;
     }
 
-    const access = await resolveBroadcastChatAccess({
+    const resolved = await resolveXStreamAccess({
       broadcastId: this.options.broadcastId,
       chatToken: this.options.access?.chatToken,
       accessToken: this.options.access?.accessToken,
@@ -423,8 +738,13 @@ export class ChatmanClient {
       return;
     }
 
-    this.lastAccess = access;
-    this.openSocket(access);
+    if (resolved.mode === 'ndjson') {
+      await this.openNdjsonStream(resolved);
+      return;
+    }
+
+    this.lastWsAccess = resolved.access;
+    this.openSocket(resolved.access);
   }
 
   close(): void {
@@ -438,6 +758,11 @@ export class ChatmanClient {
       this.reconnectTimer = null;
     }
 
+    if (this.streamAbort) {
+      this.streamAbort.abort();
+      this.streamAbort = null;
+    }
+
     const activeWs = this.ws;
     this.ws = null;
     if (activeWs) {
@@ -447,6 +772,114 @@ export class ChatmanClient {
         // Ignore close errors on already-closing sockets.
       }
     }
+  }
+
+  private async openNdjsonStream(access: XNdjsonStreamAccess): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+
+    const controller = new AbortController();
+    this.streamAbort = controller;
+
+    const url =
+      `${X_LIVE_CHAT_STREAM_URL}?broadcastId=${encodeURIComponent(access.broadcastId)}` +
+      `&sessionId=${encodeURIComponent(access.sessionId)}`;
+
+    const res = await this.fetchFn(url, {
+      method: 'GET',
+      headers: {
+        ...xApiHeaders(access.guestToken),
+        Accept: 'application/x-ndjson, text/event-stream, */*',
+      },
+      signal: controller.signal,
+    });
+
+    if (this.closed) {
+      return;
+    }
+
+    if (!res.ok) {
+      throw new Error(`X live chat stream failed (HTTP ${res.status})`);
+    }
+
+    this.reconnectAttempts = 0;
+    this.options.onConnected?.();
+
+    const body = res.body;
+    if (!body) {
+      const text = await res.text();
+      this.processNdjsonBuffer(text, true);
+      if (!this.closed) {
+        this.options.onDisconnected?.({ code: 1000, willReconnect: true });
+        this.scheduleReconnect();
+      }
+      return;
+    }
+
+    void this.consumeNdjsonStream(body, controller);
+  }
+
+  private async consumeNdjsonStream(
+    body: ReadableBodyLike,
+    controller: AbortController,
+  ): Promise<void> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    try {
+      while (!this.closed && !controller.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          buffer += decoder.decode(value, { stream: true });
+          buffer = this.processNdjsonBuffer(buffer, false);
+        }
+      }
+      buffer += decoder.decode();
+      this.processNdjsonBuffer(buffer, true);
+    } catch (error) {
+      if (!this.closed && !controller.signal.aborted) {
+        this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
+      }
+    } finally {
+      if (this.streamAbort === controller) {
+        this.streamAbort = null;
+      }
+      try {
+        await reader.cancel?.();
+      } catch {
+        // Ignore reader cancel failures.
+      }
+    }
+
+    if (this.closed) {
+      this.options.onDisconnected?.({ code: 1000, willReconnect: false });
+      return;
+    }
+
+    this.options.onDisconnected?.({ code: 1006, willReconnect: true });
+    this.scheduleReconnect();
+  }
+
+  private processNdjsonBuffer(buffer: string, flushRemaining: boolean): string {
+    const lines = buffer.split(/\r?\n/);
+    const remainder = flushRemaining ? '' : (lines.pop() ?? '');
+
+    for (const line of lines) {
+      if (this.closed) {
+        break;
+      }
+      const parsed = parseXLiveChatLine(line);
+      if (parsed.message && (this.includeBackfill || !parsed.isBackfill)) {
+        this.options.onMessage(parsed.message);
+      }
+    }
+
+    return remainder;
   }
 
   private openSocket(access: ChatAccessInfo): void {
@@ -524,7 +957,7 @@ export class ChatmanClient {
     }
 
     try {
-      const access = await resolveBroadcastChatAccess({
+      const resolved = await resolveXStreamAccess({
         broadcastId: this.options.broadcastId,
         chatToken: this.options.access?.chatToken,
         accessToken: this.options.access?.accessToken,
@@ -535,14 +968,23 @@ export class ChatmanClient {
       if (this.closed) {
         return;
       }
-      this.lastAccess = access;
-      this.openSocket(access);
+      if (resolved.mode === 'ndjson') {
+        await this.openNdjsonStream(resolved);
+        return;
+      }
+      this.lastWsAccess = resolved.access;
+      this.openSocket(resolved.access);
     } catch (error) {
       if (this.closed) {
         return;
       }
-      if (this.lastAccess) {
-        this.openSocket(this.lastAccess);
+      if (error instanceof BroadcastEndedError) {
+        this.options.onError?.(error);
+        this.options.onDisconnected?.({ code: 1000, willReconnect: false });
+        return;
+      }
+      if (this.lastWsAccess) {
+        this.openSocket(this.lastWsAccess);
         return;
       }
       this.options.onError?.(error instanceof Error ? error : new Error(String(error)));

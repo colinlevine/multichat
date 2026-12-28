@@ -5,7 +5,12 @@ import type {
   RawPlatformMessage,
 } from '../../../shared/types';
 import { extractXBroadcastId, normalizeXInput } from '../../../shared/validation';
-import { ChatmanClient, type FetchLike, type WebSocketFactory } from './chatman-client';
+import {
+  BroadcastEndedError,
+  ChatmanClient,
+  type FetchLike,
+  type WebSocketFactory,
+} from './chatman-client';
 import { discoverBroadcastPublicly } from './x-discovery';
 import { ElectronXSessionBridge, type XSessionBridge } from './x-session-bridge';
 
@@ -108,7 +113,7 @@ export class XAdapter implements PlatformAdapter {
 
     const directBroadcastId = extractXBroadcastId(normalized);
     if (directBroadcastId) {
-      await this.connectChatman(gen, normalized, { broadcastId: directBroadcastId });
+      await this.connectChatman(gen, normalized, { broadcastId: directBroadcastId }, true);
       return;
     }
 
@@ -256,6 +261,7 @@ export class XAdapter implements PlatformAdapter {
     gen: number,
     target: string,
     access: BroadcastTargetAccess,
+    isDirectUrl = false,
   ): Promise<void> {
     if (gen !== this.connectionGen) {
       return;
@@ -317,6 +323,16 @@ export class XAdapter implements PlatformAdapter {
       client.close();
       if (this.chatmanClient === client) {
         this.chatmanClient = null;
+      }
+      if (error instanceof BroadcastEndedError && !isDirectUrl) {
+        this.emitStatus({
+          platform: 'x',
+          state: 'waiting_for_live',
+          target,
+          detail: `Waiting for @${target} to go live`,
+        });
+        this.schedulePoll(gen, target);
+        return;
       }
       this.emitStatus({
         platform: 'x',
