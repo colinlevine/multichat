@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+dist_electron/
+.DS_Store
+*.log
+npm-debug.log*
+coverage/
+.env
+.env.*
