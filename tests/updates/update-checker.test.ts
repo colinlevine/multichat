@@ -67,18 +67,28 @@ describe('compareSemver', () => {
 });
 
 describe('isAllowedReleaseUrl and getCanonicalReleasesUrl', () => {
-  it('returns the canonical releases/latest URL for default and custom repo slugs', () => {
-    expect(getCanonicalReleasesUrl()).toBe(`https://github.com/${DEFAULT_REPO_SLUG}/releases/latest`);
-    expect(getCanonicalReleasesUrl('acme/app')).toBe('https://github.com/acme/app/releases/latest');
+  it('returns the README download & install URL for default and custom repo slugs', () => {
+    expect(getCanonicalReleasesUrl()).toBe(
+      `https://github.com/${DEFAULT_REPO_SLUG}#download--install`,
+    );
+    expect(getCanonicalReleasesUrl('acme/app')).toBe(
+      'https://github.com/acme/app#download--install',
+    );
   });
 
-  it('allows valid release URLs under the expected GitHub repository', () => {
+  it('allows the README install anchor and release URLs under the expected GitHub repository', () => {
+    expect(isAllowedReleaseUrl('https://github.com/colinlevine/multichat#download--install')).toBe(
+      true,
+    );
     expect(
       isAllowedReleaseUrl('https://github.com/colinlevine/multichat/releases/tag/v0.2.0'),
     ).toBe(true);
     expect(
       isAllowedReleaseUrl('https://github.com/colinlevine/multichat/releases/latest'),
     ).toBe(true);
+    expect(isAllowedReleaseUrl('https://github.com/acme/app#download--install', 'acme/app')).toBe(
+      true,
+    );
     expect(
       isAllowedReleaseUrl('https://github.com/acme/app/releases/tag/v1.0.0', 'acme/app'),
     ).toBe(true);
@@ -147,12 +157,12 @@ describe('UpdateChecker', () => {
     expect(first).toEqual({
       currentVersion: '0.1.0',
       latestVersion: '0.2.0',
-      releaseUrl: 'https://github.com/colinlevine/multichat/releases/tag/v0.2.0',
+      releaseUrl: 'https://github.com/colinlevine/multichat#download--install',
       releaseName: 'multichat v0.2.0',
     });
     expect(checker.getLatestUpdate()).toEqual(first);
     expect(checker.getReleaseUrl()).toBe(
-      'https://github.com/colinlevine/multichat/releases/tag/v0.2.0',
+      'https://github.com/colinlevine/multichat#download--install',
     );
     expect(received).toHaveLength(1);
 
@@ -185,7 +195,7 @@ describe('UpdateChecker', () => {
     expect(third).toEqual({
       currentVersion: '0.1.0',
       latestVersion: '0.3.0',
-      releaseUrl: 'https://github.com/colinlevine/multichat/releases/tag/v0.3.0',
+      releaseUrl: 'https://github.com/colinlevine/multichat#download--install',
     });
     expect(received).toHaveLength(2);
     expect(received[1]?.latestVersion).toBe('0.3.0');
@@ -230,7 +240,7 @@ describe('UpdateChecker', () => {
     }
   });
 
-  it('falls back to canonical releases URL when html_url is not allowlisted', async () => {
+  it('always points to the canonical README install section regardless of html_url', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       makeJsonResponse({
         tag_name: 'v0.2.0',
@@ -249,10 +259,10 @@ describe('UpdateChecker', () => {
     expect(info).toEqual({
       currentVersion: '0.1.0',
       latestVersion: '0.2.0',
-      releaseUrl: 'https://github.com/colinlevine/multichat/releases/latest',
+      releaseUrl: 'https://github.com/colinlevine/multichat#download--install',
     });
     expect(checker.getReleaseUrl()).toBe(
-      'https://github.com/colinlevine/multichat/releases/latest',
+      'https://github.com/colinlevine/multichat#download--install',
     );
   });
 

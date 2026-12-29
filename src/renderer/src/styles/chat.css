@@ -110,7 +110,7 @@ input {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 5px 10px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-hairline);
   user-select: none;
@@ -246,8 +246,13 @@ input {
   color: var(--text-primary);
 }
 
+.topbar-btn--channels {
+  min-width: 92px;
+}
+
 .topbar-btn--icon {
-  width: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
 }
 
@@ -288,7 +293,11 @@ input {
 }
 
 .update-banner-download {
+  min-width: 92px;
   min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 3px 10px;
   border-radius: 5px;
   border: 1px solid var(--accent-strong);

@@ -23,7 +23,7 @@ export interface UpdateCheckerOptions {
 }
 
 export function getCanonicalReleasesUrl(repoSlug: string = DEFAULT_REPO_SLUG): string {
-  return `https://github.com/${repoSlug}/releases/latest`;
+  return `https://github.com/${repoSlug}#download--install`;
 }
 
 export function parseSemver(raw: string): [number, number, number] | null {
@@ -84,7 +84,10 @@ export function isAllowedReleaseUrl(url: string, repoSlug: string = DEFAULT_REPO
     return false;
   }
 
-  return parsed.pathname.startsWith(`/${repoSlug}/releases/`);
+  return (
+    (parsed.pathname === `/${repoSlug}` && parsed.hash === '#download--install') ||
+    parsed.pathname.startsWith(`/${repoSlug}/releases/`)
+  );
 }
 
 function formatSemver(parts: [number, number, number]): string {
@@ -228,10 +231,7 @@ export class UpdateChecker {
         return null;
       }
 
-      const candidateUrl = typeof payload.html_url === 'string' ? payload.html_url : '';
-      const releaseUrl = isAllowedReleaseUrl(candidateUrl, this.repoSlug)
-        ? candidateUrl
-        : getCanonicalReleasesUrl(this.repoSlug);
+      const releaseUrl = getCanonicalReleasesUrl(this.repoSlug);
 
       const trimmedName = typeof payload.name === 'string' ? payload.name.trim() : '';
       const info: UpdateInfo = {
