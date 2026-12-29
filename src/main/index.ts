@@ -1,11 +1,13 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, shell } from 'electron';
 import { IPC_CHANNELS, type PlatformConfig } from '../shared/types';
 import { ChatHub } from './chat';
 import type { SettingsPatch } from './config';
+import { isAllowedReleaseUrl, UpdateChecker } from './updates';
 
 let mainWindow: BrowserWindow | null = null;
 let chatHub: ChatHub | null = null;
+let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
@@ -103,7 +105,7 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function registerIpcHandlers(hub: ChatHub): void {
+function registerIpcHandlers(hub: ChatHub, checker: UpdateChecker): void {
   ipcMain.handle(IPC_CHANNELS.GET_INITIAL_STATE, () => hub.getInitialState());
   ipcMain.handle(IPC_CHANNELS.UPDATE_SETTINGS, (_event, patch: SettingsPatch) =>
     hub.updateSettings(patch),
@@ -116,12 +118,20 @@ function registerIpcHandlers(hub: ChatHub): void {
       clipboard.writeText(text);
     }
   });
+  ipcMain.handle(IPC_CHANNELS.GET_UPDATE_INFO, () => checker.getLatestUpdate());
+  ipcMain.handle(IPC_CHANNELS.OPEN_RELEASE_PAGE, async () => {
+    const url = checker.getReleaseUrl();
+    if (isAllowedReleaseUrl(url)) {
+      await shell.openExternal(url);
+    }
+  });
 
   hub.onChatMessage((msg) => sendToRenderer(IPC_CHANNELS.CHAT_MESSAGE, msg));
   hub.onChatDelete((ev) => sendToRenderer(IPC_CHANNELS.CHAT_DELETE, ev));
   hub.onPlatformStatus((status) => sendToRenderer(IPC_CHANNELS.PLATFORM_STATUS, status));
   hub.onObsStatus((status) => sendToRenderer(IPC_CHANNELS.OBS_STATUS, status));
   hub.onSettingsChanged((settings) => sendToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, settings));
+  checker.onUpdateAvailable((info) => sendToRenderer(IPC_CHANNELS.UPDATE_AVAILABLE, info));
 }
 
 app.whenReady().then(async () => {
@@ -129,8 +139,12 @@ app.whenReady().then(async () => {
   chatHub = new ChatHub({
     settingsFilePath: join(app.getPath('userData'), 'settings.json'),
   });
-  registerIpcHandlers(chatHub);
+  updateChecker = new UpdateChecker({
+    currentVersion: app.getVersion(),
+  });
+  registerIpcHandlers(chatHub, updateChecker);
   await chatHub.start();
+  updateChecker.start();
   hasCreatedMainWindow = true;
   mainWindow = createMainWindow();
 
@@ -143,6 +157,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
+  updateChecker?.stop();
   if (!chatHub || isQuitting) return;
   event.preventDefault();
   isQuitting = true;
