@@ -866,11 +866,11 @@ describe('multichat renderer UI', () => {
     expect(fontInput).toHaveValue(14);
 
     fireEvent.change(fontInput, { target: { value: '72' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: /apply appearance/i }));
+    fireEvent.blur(fontInput);
 
     await waitFor(() => {
       expect(mock.api.updateSettings).toHaveBeenCalledWith({
-        appearance: { fontSize: 72, maxBufferMessages: 500 },
+        appearance: { fontSize: 72 },
       });
       expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('72px');
       expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('72px');
