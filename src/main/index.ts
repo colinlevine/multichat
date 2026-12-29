@@ -11,11 +11,9 @@ let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
-// Disable GPU hardware acceleration on Windows to avoid Chromium
-// DirectComposition/MPO/VRR (G-Sync/FreeSync) flicker on dark backgrounds.
-if (process.platform === 'win32') {
-  app.disableHardwareAcceleration();
-}
+// Disable GPU hardware acceleration across all platforms to avoid Chromium
+// compositor/VRR (G-Sync/FreeSync) flicker on dark backgrounds and save VRAM.
+app.disableHardwareAcceleration();
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
