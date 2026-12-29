@@ -23,4 +23,17 @@ describe('main window and dark-surface invariants', () => {
     expect(readyIndex).toBeGreaterThan(graphicsIndex);
     expect(graphicsIndex).toBeGreaterThan(readSyncIndex);
   });
+
+  it('keeps dark pre-stylesheet HTML and opaque paint-contained chat CSS surfaces', () => {
+    const html = readFileSync(resolve(ROOT_DIR, 'src/renderer/index.html'), 'utf8');
+    const css = readFileSync(resolve(ROOT_DIR, 'src/renderer/src/styles/chat.css'), 'utf8');
+
+    expect(html).toContain('name="color-scheme" content="dark"');
+    expect(html).toContain('#111114');
+    expect(css).toContain('color-scheme: dark;');
+    expect(css).toContain('overflow-anchor: none;');
+    expect(css).toContain('contain: layout style paint;');
+    expect(css).toContain('scrollbar-color: #2e2e38 #111114;');
+    expect(css).toContain('.settings-dropdown-panel');
+  });
 });
