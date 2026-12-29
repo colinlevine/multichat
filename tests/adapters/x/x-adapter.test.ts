@@ -661,6 +661,8 @@ describe('ElectronXSessionBridge with mocked Electron runtime', () => {
     expect(fromPartitionSpy).toHaveBeenCalledWith(X_SESSION_PARTITION);
     expect(createdOptions[0]).toMatchObject({
       show: false,
+      backgroundColor: '#111114',
+      paintWhenInitiallyHidden: false,
       webPreferences: {
         partition: X_SESSION_PARTITION,
         contextIsolation: true,
