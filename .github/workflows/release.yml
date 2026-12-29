@@ -24,7 +24,7 @@ jobs:
           - label: Windows x64
             os: windows-latest
             artifact_name: multichat-windows-x64
-            builder_args: --win nsis portable --x64 --publish never
+            builder_args: --win nsis zip --x64 --publish never
           - label: macOS arm64
             os: macos-latest
             artifact_name: multichat-macos-arm64

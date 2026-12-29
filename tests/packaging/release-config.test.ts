@@ -122,7 +122,7 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(workflow).toContain('macos-latest');
 
     expect(workflow).toMatch(/--linux\s+AppImage\s+deb\s+--x64/);
-    expect(workflow).toMatch(/--win\s+nsis\s+portable\s+--x64/);
+    expect(workflow).toMatch(/--win\s+nsis\s+zip\s+--x64/);
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--arm64/);
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--x64/);
 
