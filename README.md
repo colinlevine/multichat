@@ -5,7 +5,7 @@ Minimal, Chatterino-inspired cross-platform desktop app that merges real-time re
 ## Features
 
 - **Zero-friction setup:** Enter at least one handle on startup (Twitch, YouTube, or X) — no OAuth or API keys required. Add, edit, or remove platforms live anytime from **Channels / Settings** without interrupting unchanged streams.
-- **Unified dark feed:** Compact Chatterino-style layout with platform icons, per-platform quick filter toggles, Super Chat / membership highlights, smart auto-scroll pause, and uncapped chat font scaling (starts at `20px` across the app).
+- **Unified dark feed:** Compact layout with platform icons, per-platform quick filter toggles, Super Chat / membership highlights, smart auto-scroll pause, and uncapped chat font scaling (starts at `14px` across the app).
 - **Emotes & chat badges:** Native Twitch emotes, YouTube custom emojis, global + channel **7TV** (including zero-width stacking), **BetterTTV**, and **FrankerFaceZ** emotes, plus real **Twitch** global/channel badges (subscriber tiers, bits, event badges), **YouTube** member/role badges, and **X** badges — with independent per-platform badge toggles.
 - **Optional OBS Browser Source:** Off by default. Enable in **Settings → OBS Browser Source** to start a loopback-only (`127.0.0.1`) transparent overlay server and copy its URL (`http://127.0.0.1:47821/overlay`) directly into OBS Studio, with live font size, fade timer, timestamp, and badge controls over SSE.
 

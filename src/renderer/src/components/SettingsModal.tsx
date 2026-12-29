@@ -271,7 +271,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-twitch">
-                  <PlatformIcon platform="twitch" size={18} />
+                  <PlatformIcon platform="twitch" size={15} />
                   <span>Twitch</span>
                 </label>
                 <input
@@ -288,7 +288,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-youtube">
-                  <PlatformIcon platform="youtube" size={18} />
+                  <PlatformIcon platform="youtube" size={15} />
                   <span>YouTube</span>
                 </label>
                 <input
@@ -305,7 +305,7 @@ function SettingsModalBody({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="settings-x">
-                  <PlatformIcon platform="x" size={18} />
+                  <PlatformIcon platform="x" size={15} />
                   <span>X</span>
                 </label>
                 <input
