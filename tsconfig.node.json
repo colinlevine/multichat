@@ -26,6 +26,7 @@
     "tests/adapters/**/*",
     "tests/obs/**/*",
     "tests/chat/**/*",
+    "tests/updates/**/*",
     "tests/packaging/**/*"
   ]
 }
