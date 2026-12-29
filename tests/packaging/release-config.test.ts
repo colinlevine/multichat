@@ -139,4 +139,22 @@ describe('cross-platform packaging assets and release workflow', () => {
       expect(existsSync(resolve(REPO_ROOT, ref))).toBe(true);
     }
   });
+
+  it('defines a cross-platform PR CI workflow on Node 24 with PR results reporting', () => {
+    const ciPath = resolve(REPO_ROOT, '.github/workflows/ci.yml');
+    expect(existsSync(ciPath)).toBe(true);
+
+    const ci = readRepoFile('.github/workflows/ci.yml');
+    expect(ci).toContain('pull_request:');
+    expect(ci).toContain('ubuntu-latest');
+    expect(ci).toContain('windows-latest');
+    expect(ci).toContain('macos-latest');
+    expect(ci).toMatch(/node-version:\s*['"]?24['"]?/);
+    expect(ci).toContain('actions/checkout@v7');
+    expect(ci).toContain('actions/setup-node@v7');
+    expect(ci).toContain('bash scripts/verify.sh --invariants-only');
+    expect(ci).toContain('bash scripts/measure.sh --check');
+    expect(ci).toContain('pull-requests: write');
+    expect(ci).toContain('<!-- ci-results:start -->');
+  });
 });

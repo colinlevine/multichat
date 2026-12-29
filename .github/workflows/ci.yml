@@ -1,0 +1,343 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify & Budget (Ubuntu)
+    runs-on: ubuntu-latest
+    outputs:
+      typecheck: ${{ steps.typecheck.outcome }}
+      lint: ${{ steps.lint.outcome }}
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
+      invariants: ${{ steps.invariants.outcome }}
+      measure: ${{ steps.measure.outcome }}
+      build_s: ${{ steps.measure.outputs.build_s }}
+      out_kb: ${{ steps.measure.outputs.out_kb }}
+      prod_deps: ${{ steps.measure.outputs.prod_deps }}
+      glue_loc: ${{ steps.measure.outputs.glue_loc }}
+      core_loc: ${{ steps.measure.outputs.core_loc }}
+      glue_pct: ${{ steps.measure.outputs.glue_pct }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        run: npm run typecheck
+
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-ubuntu.json
+
+      - name: Parse Ubuntu test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("/tmp/vitest-ubuntu.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Security & architecture invariants
+        id: invariants
+        continue-on-error: true
+        shell: bash
+        run: bash scripts/verify.sh --invariants-only
+
+      - name: Production build & budget check
+        id: measure
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          OUTPUT="$(bash scripts/measure.sh --check 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          for key in build_s out_kb prod_deps glue_loc core_loc glue_pct; do
+            VAL="$(printf '%s\n' "$OUTPUT" | grep -E "^${key}=" | tail -n 1 | cut -d= -f2- || true)"
+            echo "${key}=${VAL}" >> "$GITHUB_OUTPUT"
+          done
+          exit "$STATUS"
+
+      - name: Enforce verify gate
+        shell: bash
+        run: |
+          if [ "${{ steps.typecheck.outcome }}" != "success" ] \
+            || [ "${{ steps.lint.outcome }}" != "success" ] \
+            || [ "${{ steps.tests.outcome }}" != "success" ] \
+            || [ "${{ steps.invariants.outcome }}" != "success" ] \
+            || [ "${{ steps.measure.outcome }}" != "success" ]; then
+            echo "One or more verification checks failed." >&2
+            exit 1
+          fi
+
+  test-windows:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: npx vitest run --reporter=default --reporter=json --outputFile=vitest-windows.json
+
+      - name: Parse Windows test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("vitest-windows.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Enforce Windows test gate
+        shell: bash
+        run: |
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            exit 1
+          fi
+
+  test-macos:
+    name: Tests (macOS)
+    runs-on: macos-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-macos.json
+
+      - name: Parse macOS test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("/tmp/vitest-macos.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Enforce macOS test gate
+        shell: bash
+        run: |
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            exit 1
+          fi
+
+  report:
+    name: Update PR Results
+    needs: [verify, test-windows, test-macos]
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Append or update CI results in PR description
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          UBUNTU_TESTS: ${{ needs.verify.outputs.tests }}
+          UBUNTU_TESTS_SUMMARY: ${{ needs.verify.outputs.tests_summary }}
+          WIN_TESTS: ${{ needs.test-windows.outputs.tests }}
+          WIN_TESTS_SUMMARY: ${{ needs.test-windows.outputs.tests_summary }}
+          MAC_TESTS: ${{ needs.test-macos.outputs.tests }}
+          MAC_TESTS_SUMMARY: ${{ needs.test-macos.outputs.tests_summary }}
+          TYPECHECK: ${{ needs.verify.outputs.typecheck }}
+          LINT: ${{ needs.verify.outputs.lint }}
+          INVARIANTS: ${{ needs.verify.outputs.invariants }}
+          MEASURE: ${{ needs.verify.outputs.measure }}
+          BUILD_S: ${{ needs.verify.outputs.build_s }}
+          OUT_KB: ${{ needs.verify.outputs.out_kb }}
+          PROD_DEPS: ${{ needs.verify.outputs.prod_deps }}
+          GLUE_LOC: ${{ needs.verify.outputs.glue_loc }}
+          CORE_LOC: ${{ needs.verify.outputs.core_loc }}
+          GLUE_PCT: ${{ needs.verify.outputs.glue_pct }}
+        run: |
+          node -e '
+            const START = "<!-- ci-results:start -->";
+            const END = "<!-- ci-results:end -->";
+            const env = process.env;
+
+            const badge = (outcome) => {
+              if (outcome === "success") return "✅ Pass";
+              if (outcome === "failure") return "❌ Fail";
+              return "⚪ Skipped";
+            };
+
+            const buildS = Number(env.BUILD_S);
+            const outKb = Number(env.OUT_KB);
+            const prodDeps = Number(env.PROD_DEPS);
+
+            const buildStatus =
+              env.BUILD_S && Number.isFinite(buildS)
+                ? buildS <= 15
+                  ? "✅ Pass"
+                  : "❌ Fail"
+                : badge(env.MEASURE);
+            const bundleStatus =
+              env.OUT_KB && Number.isFinite(outKb)
+                ? outKb <= 2048
+                  ? "✅ Pass"
+                  : "❌ Fail"
+                : badge(env.MEASURE);
+            const depsStatus =
+              env.PROD_DEPS && Number.isFinite(prodDeps)
+                ? prodDeps <= 8
+                  ? "✅ Pass"
+                  : "❌ Fail"
+                : badge(env.MEASURE);
+
+            const block = [
+              START,
+              "---",
+              "### Automated CI Results",
+              "",
+              "#### Tests (`vitest`)",
+              "| Platform | Status | Result |",
+              "|---|---|---|",
+              `| Ubuntu | ${badge(env.UBUNTU_TESTS)} | ${env.UBUNTU_TESTS_SUMMARY || "unavailable"} |`,
+              `| Windows | ${badge(env.WIN_TESTS)} | ${env.WIN_TESTS_SUMMARY || "unavailable"} |`,
+              `| macOS | ${badge(env.MAC_TESTS)} | ${env.MAC_TESTS_SUMMARY || "unavailable"} |`,
+              "",
+              "#### Verify & Build Health (Ubuntu)",
+              "| Check | Status | Details |",
+              "|---|---|---|",
+              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK)} | Main, preload, and renderer strict checks |`,
+              `| Lint (\`eslint\`) | ${badge(env.LINT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
+              `| Production build (\`electron-vite\`) | ${buildStatus} | Built in \`${env.BUILD_S || "?"}s\` (budget: \`<= 15s\`) |`,
+              `| Security & architecture invariants | ${badge(env.INVARIANTS)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
+              `| Compiled bundle size (\`out/\`) | ${bundleStatus} | \`${env.OUT_KB || "?"} KB\` of \`2048 KB\` budget |`,
+              `| Runtime dependencies | ${depsStatus} | \`${env.PROD_DEPS || "?"}\` of \`8\` max (\`package.json\` \`dependencies\`) |`,
+              `| Main/preload glue ratio | ℹ️ Info | \`${env.GLUE_PCT || "?"}\` (\`${env.GLUE_LOC || "?"}\` glue LOC / \`${env.CORE_LOC || "?"}\` core LOC) |`,
+              END,
+            ].join("\n");
+
+            (async () => {
+              const apiUrl = `https://api.github.com/repos/${env.REPO}/pulls/${env.PR_NUMBER}`;
+              const headers = {
+                Authorization: `Bearer ${env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "multichat-ci",
+              };
+
+              const getRes = await fetch(apiUrl, { headers });
+              if (!getRes.ok) {
+                throw new Error(`Failed to fetch PR #${env.PR_NUMBER}: ${getRes.status}`);
+              }
+              const pr = await getRes.json();
+              const existingBody = typeof pr.body === "string" ? pr.body : "";
+
+              const startIdx = existingBody.indexOf(START);
+              const endIdx = existingBody.indexOf(END);
+              let nextBody;
+              if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+                const before = existingBody.slice(0, startIdx).trimEnd();
+                const after = existingBody.slice(endIdx + END.length).trimStart();
+                nextBody = [before, block, after].filter(Boolean).join("\n\n");
+              } else {
+                nextBody = existingBody.trimEnd()
+                  ? `${existingBody.trimEnd()}\n\n${block}`
+                  : block;
+              }
+
+              const patchRes = await fetch(apiUrl, {
+                method: "PATCH",
+                headers: { ...headers, "Content-Type": "application/json" },
+                body: JSON.stringify({ body: nextBody }),
+              });
+              if (!patchRes.ok) {
+                throw new Error(`Failed to update PR #${env.PR_NUMBER}: ${patchRes.status}`);
+              }
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '

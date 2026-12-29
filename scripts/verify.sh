@@ -19,17 +19,19 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
   exit 1
 fi
 
-echo "==> Typecheck"
-npm run typecheck
+if [ "${1:-}" != "--invariants-only" ]; then
+  echo "==> Typecheck"
+  npm run typecheck
 
-echo "==> Lint (warnings as errors)"
-npm run lint
+  echo "==> Lint (warnings as errors)"
+  npm run lint
 
-echo "==> Unit & integration tests"
-npm test
+  echo "==> Unit & integration tests"
+  npm test
 
-echo "==> Production Electron build"
-npm run build
+  echo "==> Production Electron build"
+  npm run build
+fi
 
 echo "==> Architectural invariants"
 if grep -rnE "from ['\"]((\.\./)+main/|electron|node:)" src/renderer/; then
