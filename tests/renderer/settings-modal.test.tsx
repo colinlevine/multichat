@@ -513,4 +513,26 @@ describe('SettingsModal Channels tab', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('renders the Close settings button with a symmetric SVG icon instead of a text glyph', () => {
+    render(
+      <SettingsModal
+        isOpen
+        initialTab="appearance"
+        settings={createSettings()}
+        obsStatus={DEFAULT_OBS_STATUS}
+        onClose={vi.fn()}
+        onSavePlatforms={vi.fn(async () => {})}
+        onUpdateObs={vi.fn(async () => {})}
+        onUpdateAppearance={vi.fn(async () => {})}
+        onCopyToClipboard={vi.fn(async () => {})}
+      />,
+    );
+
+    const closeBtn = screen.getByRole('button', { name: 'Close settings' });
+    expect(closeBtn.textContent).toBe('');
+    const svg = closeBtn.querySelector('svg[aria-hidden="true"]');
+    expect(svg).not.toBeNull();
+    expect(svg?.querySelectorAll('rect')).toHaveLength(2);
+  });
 });
