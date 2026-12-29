@@ -143,37 +143,33 @@ describe('cross-platform packaging assets and release workflow', () => {
     }
   });
 
-  it('defines a cross-platform PR CI workflow on Node 24 with PR results reporting', () => {
+  it('defines reusable CI checks on Node 24 called by PR CI without skipped main jobs', () => {
     const ciPath = resolve(REPO_ROOT, '.github/workflows/ci.yml');
+    const mainCiPath = resolve(REPO_ROOT, '.github/workflows/main-ci.yml');
     expect(existsSync(ciPath)).toBe(true);
+    expect(existsSync(mainCiPath)).toBe(true);
 
     const ci = readRepoFile('.github/workflows/ci.yml');
     expect(ci).toContain('pull_request:');
     expect(ci).not.toMatch(/^\s*push:\s*$/m);
-    expect(ci).toContain('ubuntu-latest');
-    expect(ci).toContain('windows-latest');
-    expect(ci).toContain('macos-latest');
-    expect(ci).toMatch(/node-version:\s*['"]?24['"]?/);
-    expect(ci).toContain('actions/checkout@v7');
-    expect(ci).toContain('actions/setup-node@v7');
-    expect(ci).toContain('bash scripts/verify.sh --invariants-only');
-    expect(ci).toContain('bash scripts/measure.sh --check');
-    expect(ci).toContain('Verification & Budget (Ubuntu)');
+    expect(ci).toContain('uses: ./.github/workflows/main-ci.yml');
     expect(ci).toContain('#### Verification & Budget (Ubuntu)');
     expect(ci).toContain('pull-requests: write');
     expect(ci).toContain('/issues/${env.PR_NUMBER}/comments');
 
-    const mainCiPath = resolve(REPO_ROOT, '.github/workflows/main-ci.yml');
-    expect(existsSync(mainCiPath)).toBe(true);
     const mainCi = readRepoFile('.github/workflows/main-ci.yml');
     expect(mainCi).toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+    expect(mainCi).toContain('workflow_call:');
     expect(mainCi).not.toContain('pull_request:');
     expect(mainCi).not.toContain('pull-requests: write');
     expect(mainCi).toContain('ubuntu-latest');
     expect(mainCi).toContain('windows-latest');
     expect(mainCi).toContain('macos-latest');
     expect(mainCi).toMatch(/node-version:\s*['"]?24['"]?/);
-    expect(mainCi).toContain('bash scripts/verify.sh');
+    expect(mainCi).toContain('actions/checkout@v7');
+    expect(mainCi).toContain('actions/setup-node@v7');
+    expect(mainCi).toContain('bash scripts/verify.sh --invariants-only');
     expect(mainCi).toContain('bash scripts/measure.sh --check');
+    expect(mainCi).toContain('Verification & Budget (Ubuntu)');
   });
 });

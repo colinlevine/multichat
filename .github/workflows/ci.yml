@@ -7,209 +7,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: pr-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verification & Budget (Ubuntu)
-    runs-on: ubuntu-latest
-    outputs:
-      typecheck: ${{ steps.typecheck.outcome }}
-      lint: ${{ steps.lint.outcome }}
-      tests: ${{ steps.tests.outcome }}
-      tests_summary: ${{ steps.parse_tests.outputs.summary }}
-      invariants: ${{ steps.invariants.outcome }}
-      measure: ${{ steps.measure.outcome }}
-      build_s: ${{ steps.measure.outputs.build_s }}
-      out_kb: ${{ steps.measure.outputs.out_kb }}
-      prod_deps: ${{ steps.measure.outputs.prod_deps }}
-      glue_loc: ${{ steps.measure.outputs.glue_loc }}
-      core_loc: ${{ steps.measure.outputs.core_loc }}
-      glue_pct: ${{ steps.measure.outputs.glue_pct }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Typecheck
-        id: typecheck
-        continue-on-error: true
-        run: npm run typecheck
-
-      - name: Lint
-        id: lint
-        continue-on-error: true
-        run: npm run lint
-
-      - name: Unit & integration tests
-        id: tests
-        continue-on-error: true
-        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-ubuntu.json
-
-      - name: Parse Ubuntu test counts
-        id: parse_tests
-        if: always()
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            try {
-              const report = JSON.parse(fs.readFileSync("/tmp/vitest-ubuntu.json", "utf8"));
-              const passed = report.numPassedTests ?? 0;
-              const total = report.numTotalTests ?? 0;
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
-            } catch {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
-            }
-          '
-
-      - name: Security & architecture invariants
-        id: invariants
-        continue-on-error: true
-        shell: bash
-        run: bash scripts/verify.sh --invariants-only
-
-      - name: Production build & budget check
-        id: measure
-        continue-on-error: true
-        shell: bash
-        run: |
-          set +e
-          OUTPUT="$(bash scripts/measure.sh --check 2>&1)"
-          STATUS=$?
-          set -e
-          echo "$OUTPUT"
-          for key in build_s out_kb prod_deps glue_loc core_loc glue_pct; do
-            VAL="$(printf '%s\n' "$OUTPUT" | grep -E "^${key}=" | tail -n 1 | cut -d= -f2- || true)"
-            echo "${key}=${VAL}" >> "$GITHUB_OUTPUT"
-          done
-          exit "$STATUS"
-
-      - name: Enforce verify gate
-        shell: bash
-        run: |
-          if [ "${{ steps.typecheck.outcome }}" != "success" ] \
-            || [ "${{ steps.lint.outcome }}" != "success" ] \
-            || [ "${{ steps.tests.outcome }}" != "success" ] \
-            || [ "${{ steps.invariants.outcome }}" != "success" ] \
-            || [ "${{ steps.measure.outcome }}" != "success" ]; then
-            echo "One or more verification checks failed." >&2
-            exit 1
-          fi
-
-  test-windows:
-    name: Tests (Windows)
-    runs-on: windows-latest
-    outputs:
-      tests: ${{ steps.tests.outcome }}
-      tests_summary: ${{ steps.parse_tests.outputs.summary }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Unit & integration tests
-        id: tests
-        continue-on-error: true
-        shell: bash
-        run: npx vitest run --reporter=default --reporter=json --outputFile=vitest-windows.json
-
-      - name: Parse Windows test counts
-        id: parse_tests
-        if: always()
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            try {
-              const report = JSON.parse(fs.readFileSync("vitest-windows.json", "utf8"));
-              const passed = report.numPassedTests ?? 0;
-              const total = report.numTotalTests ?? 0;
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
-            } catch {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
-            }
-          '
-
-      - name: Enforce Windows test gate
-        shell: bash
-        run: |
-          if [ "${{ steps.tests.outcome }}" != "success" ]; then
-            exit 1
-          fi
-
-  test-macos:
-    name: Tests (macOS)
-    runs-on: macos-latest
-    outputs:
-      tests: ${{ steps.tests.outcome }}
-      tests_summary: ${{ steps.parse_tests.outputs.summary }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Unit & integration tests
-        id: tests
-        continue-on-error: true
-        shell: bash
-        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-macos.json
-
-      - name: Parse macOS test counts
-        id: parse_tests
-        if: always()
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            try {
-              const report = JSON.parse(fs.readFileSync("/tmp/vitest-macos.json", "utf8"));
-              const passed = report.numPassedTests ?? 0;
-              const total = report.numTotalTests ?? 0;
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
-            } catch {
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
-            }
-          '
-
-      - name: Enforce macOS test gate
-        shell: bash
-        run: |
-          if [ "${{ steps.tests.outcome }}" != "success" ]; then
-            exit 1
-          fi
+  checks:
+    name: Checks
+    uses: ./.github/workflows/main-ci.yml
 
   report:
     name: Post PR CI Results
-    needs: [verify, test-windows, test-macos]
+    needs: [checks]
     if: >-
       always() &&
-      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -221,25 +31,23 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          UBUNTU_JOB_RESULT: ${{ needs.verify.result }}
-          UBUNTU_TESTS: ${{ needs.verify.outputs.tests }}
-          UBUNTU_TESTS_SUMMARY: ${{ needs.verify.outputs.tests_summary }}
-          WIN_JOB_RESULT: ${{ needs.test-windows.result }}
-          WIN_TESTS: ${{ needs.test-windows.outputs.tests }}
-          WIN_TESTS_SUMMARY: ${{ needs.test-windows.outputs.tests_summary }}
-          MAC_JOB_RESULT: ${{ needs.test-macos.result }}
-          MAC_TESTS: ${{ needs.test-macos.outputs.tests }}
-          MAC_TESTS_SUMMARY: ${{ needs.test-macos.outputs.tests_summary }}
-          TYPECHECK: ${{ needs.verify.outputs.typecheck }}
-          LINT: ${{ needs.verify.outputs.lint }}
-          INVARIANTS: ${{ needs.verify.outputs.invariants }}
-          MEASURE: ${{ needs.verify.outputs.measure }}
-          BUILD_S: ${{ needs.verify.outputs.build_s }}
-          OUT_KB: ${{ needs.verify.outputs.out_kb }}
-          PROD_DEPS: ${{ needs.verify.outputs.prod_deps }}
-          GLUE_LOC: ${{ needs.verify.outputs.glue_loc }}
-          CORE_LOC: ${{ needs.verify.outputs.core_loc }}
-          GLUE_PCT: ${{ needs.verify.outputs.glue_pct }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          UBUNTU_TESTS: ${{ needs.checks.outputs.ubuntu_tests }}
+          UBUNTU_TESTS_SUMMARY: ${{ needs.checks.outputs.ubuntu_tests_summary }}
+          WIN_TESTS: ${{ needs.checks.outputs.win_tests }}
+          WIN_TESTS_SUMMARY: ${{ needs.checks.outputs.win_tests_summary }}
+          MAC_TESTS: ${{ needs.checks.outputs.mac_tests }}
+          MAC_TESTS_SUMMARY: ${{ needs.checks.outputs.mac_tests_summary }}
+          TYPECHECK: ${{ needs.checks.outputs.typecheck }}
+          LINT: ${{ needs.checks.outputs.lint }}
+          INVARIANTS: ${{ needs.checks.outputs.invariants }}
+          MEASURE: ${{ needs.checks.outputs.measure }}
+          BUILD_S: ${{ needs.checks.outputs.build_s }}
+          OUT_KB: ${{ needs.checks.outputs.out_kb }}
+          PROD_DEPS: ${{ needs.checks.outputs.prod_deps }}
+          GLUE_LOC: ${{ needs.checks.outputs.glue_loc }}
+          CORE_LOC: ${{ needs.checks.outputs.core_loc }}
+          GLUE_PCT: ${{ needs.checks.outputs.glue_pct }}
         run: |
           node -e '
             const env = process.env;
@@ -260,19 +68,19 @@ jobs:
                 ? buildS <= 15
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
+                : badge(env.MEASURE, env.CHECKS_RESULT);
             const bundleStatus =
               env.OUT_KB && Number.isFinite(outKb)
                 ? outKb <= 2048
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
+                : badge(env.MEASURE, env.CHECKS_RESULT);
             const depsStatus =
               env.PROD_DEPS && Number.isFinite(prodDeps)
                 ? prodDeps <= 8
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
+                : badge(env.MEASURE, env.CHECKS_RESULT);
 
             const shortSha = (env.HEAD_SHA || "").slice(0, 7);
             const shaLink = shortSha
@@ -285,17 +93,17 @@ jobs:
               "#### Tests (`vitest`)",
               "| Platform | Status | Result |",
               "|---|---|---|",
-              `| Ubuntu | ${badge(env.UBUNTU_TESTS, env.UBUNTU_JOB_RESULT)} | ${env.UBUNTU_TESTS_SUMMARY || "see job logs"} |`,
-              `| Windows | ${badge(env.WIN_TESTS, env.WIN_JOB_RESULT)} | ${env.WIN_TESTS_SUMMARY || "see job logs"} |`,
-              `| macOS | ${badge(env.MAC_TESTS, env.MAC_JOB_RESULT)} | ${env.MAC_TESTS_SUMMARY || "see job logs"} |`,
+              `| Ubuntu | ${badge(env.UBUNTU_TESTS, env.CHECKS_RESULT)} | ${env.UBUNTU_TESTS_SUMMARY || "see job logs"} |`,
+              `| Windows | ${badge(env.WIN_TESTS, env.CHECKS_RESULT)} | ${env.WIN_TESTS_SUMMARY || "see job logs"} |`,
+              `| macOS | ${badge(env.MAC_TESTS, env.CHECKS_RESULT)} | ${env.MAC_TESTS_SUMMARY || "see job logs"} |`,
               "",
               "#### Verification & Budget (Ubuntu)",
               "| Check | Status | Details |",
               "|---|---|---|",
-              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK, env.UBUNTU_JOB_RESULT)} | Main, preload, and renderer strict checks |`,
-              `| Lint (\`eslint\`) | ${badge(env.LINT, env.UBUNTU_JOB_RESULT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
+              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK, env.CHECKS_RESULT)} | Main, preload, and renderer strict checks |`,
+              `| Lint (\`eslint\`) | ${badge(env.LINT, env.CHECKS_RESULT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
               `| Production build (\`electron-vite\`) | ${buildStatus} | Built in \`${env.BUILD_S || "?"}s\` (budget: \`<= 15s\`) |`,
-              `| Security & architecture invariants | ${badge(env.INVARIANTS, env.UBUNTU_JOB_RESULT)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
+              `| Security & architecture invariants | ${badge(env.INVARIANTS, env.CHECKS_RESULT)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
               `| Compiled bundle size (\`out/\`) | ${bundleStatus} | \`${env.OUT_KB || "?"} KB\` of \`2048 KB\` budget |`,
               `| Runtime dependencies | ${depsStatus} | \`${env.PROD_DEPS || "?"}\` of \`8\` max (\`package.json\` \`dependencies\`) |`,
               `| Main/preload glue ratio | ℹ️ Info | \`${env.GLUE_PCT || "?"}\` (\`${env.GLUE_LOC || "?"}\` glue LOC / \`${env.CORE_LOC || "?"}\` core LOC) |`,

@@ -4,18 +4,77 @@ on:
   push:
     branches:
       - main
+  workflow_call:
+    outputs:
+      ubuntu_tests:
+        description: Ubuntu vitest outcome
+        value: ${{ jobs.verify.outputs.tests }}
+      ubuntu_tests_summary:
+        description: Ubuntu vitest summary
+        value: ${{ jobs.verify.outputs.tests_summary }}
+      win_tests:
+        description: Windows vitest outcome
+        value: ${{ jobs.test-windows.outputs.tests }}
+      win_tests_summary:
+        description: Windows vitest summary
+        value: ${{ jobs.test-windows.outputs.tests_summary }}
+      mac_tests:
+        description: macOS vitest outcome
+        value: ${{ jobs.test-macos.outputs.tests }}
+      mac_tests_summary:
+        description: macOS vitest summary
+        value: ${{ jobs.test-macos.outputs.tests_summary }}
+      typecheck:
+        description: Typecheck outcome
+        value: ${{ jobs.verify.outputs.typecheck }}
+      lint:
+        description: Lint outcome
+        value: ${{ jobs.verify.outputs.lint }}
+      invariants:
+        description: Architectural invariants outcome
+        value: ${{ jobs.verify.outputs.invariants }}
+      measure:
+        description: Build and budget check outcome
+        value: ${{ jobs.verify.outputs.measure }}
+      build_s:
+        description: Clean build duration in seconds
+        value: ${{ jobs.verify.outputs.build_s }}
+      out_kb:
+        description: Compiled bundle size in KB
+        value: ${{ jobs.verify.outputs.out_kb }}
+      prod_deps:
+        description: Production dependency count
+        value: ${{ jobs.verify.outputs.prod_deps }}
+      glue_loc:
+        description: Main/preload glue LOC
+        value: ${{ jobs.verify.outputs.glue_loc }}
+      core_loc:
+        description: Core backend/shared LOC
+        value: ${{ jobs.verify.outputs.core_loc }}
+      glue_pct:
+        description: Glue-to-core percentage
+        value: ${{ jobs.verify.outputs.glue_pct }}
 
 permissions:
   contents: read
-
-concurrency:
-  group: main-ci-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   verify:
     name: Verification & Budget (Ubuntu)
     runs-on: ubuntu-latest
+    outputs:
+      typecheck: ${{ steps.typecheck.outcome }}
+      lint: ${{ steps.lint.outcome }}
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
+      invariants: ${{ steps.invariants.outcome }}
+      measure: ${{ steps.measure.outcome }}
+      build_s: ${{ steps.measure.outputs.build_s }}
+      out_kb: ${{ steps.measure.outputs.out_kb }}
+      prod_deps: ${{ steps.measure.outputs.prod_deps }}
+      glue_loc: ${{ steps.measure.outputs.glue_loc }}
+      core_loc: ${{ steps.measure.outputs.core_loc }}
+      glue_pct: ${{ steps.measure.outputs.glue_pct }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -29,25 +88,78 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run verification suite
-        shell: bash
-        run: bash scripts/verify.sh
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        run: npm run typecheck
 
-      - name: Check build & bundle budgets
-        shell: bash
-        run: bash scripts/measure.sh --check
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: npm run lint
 
-  test:
-    name: Tests (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Windows
-            os: windows-latest
-          - label: macOS
-            os: macos-latest
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-ubuntu.json
+
+      - name: Parse Ubuntu test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("/tmp/vitest-ubuntu.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Security & architecture invariants
+        id: invariants
+        continue-on-error: true
+        shell: bash
+        run: bash scripts/verify.sh --invariants-only
+
+      - name: Production build & budget check
+        id: measure
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          OUTPUT="$(bash scripts/measure.sh --check 2>&1)"
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          for key in build_s out_kb prod_deps glue_loc core_loc glue_pct; do
+            VAL="$(printf '%s\n' "$OUTPUT" | grep -E "^${key}=" | tail -n 1 | cut -d= -f2- || true)"
+            echo "${key}=${VAL}" >> "$GITHUB_OUTPUT"
+          done
+          exit "$STATUS"
+
+      - name: Enforce verify gate
+        shell: bash
+        run: |
+          if [ "${{ steps.typecheck.outcome }}" != "success" ] \
+            || [ "${{ steps.lint.outcome }}" != "success" ] \
+            || [ "${{ steps.tests.outcome }}" != "success" ] \
+            || [ "${{ steps.invariants.outcome }}" != "success" ] \
+            || [ "${{ steps.measure.outcome }}" != "success" ]; then
+            echo "One or more verification checks failed." >&2
+            exit 1
+          fi
+
+  test-windows:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -61,5 +173,81 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit & integration tests
-        run: npm test
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: npx vitest run --reporter=default --reporter=json --outputFile=vitest-windows.json
+
+      - name: Parse Windows test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("vitest-windows.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Enforce Windows test gate
+        shell: bash
+        run: |
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            exit 1
+          fi
+
+  test-macos:
+    name: Tests (macOS)
+    runs-on: macos-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      tests_summary: ${{ steps.parse_tests.outputs.summary }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit & integration tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-macos.json
+
+      - name: Parse macOS test counts
+        id: parse_tests
+        if: always()
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync("/tmp/vitest-macos.json", "utf8"));
+              const passed = report.numPassedTests ?? 0;
+              const total = report.numTotalTests ?? 0;
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `summary=${passed} / ${total} passed\n`);
+            } catch {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
+            }
+          '
+
+      - name: Enforce macOS test gate
+        shell: bash
+        run: |
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            exit 1
+          fi
