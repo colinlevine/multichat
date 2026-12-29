@@ -10,6 +10,7 @@ import {
   type PlatformConfig,
   type PlatformId,
   type PlatformStatus,
+  type UpdateInfo,
 } from '../../shared/types';
 import {
   createIdleStatuses,
@@ -20,6 +21,7 @@ import { ChatFeed } from './components/ChatFeed';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { SetupScreen } from './components/SetupScreen';
 import { TopBar } from './components/TopBar';
+import { UpdateBanner } from './components/UpdateBanner';
 
 const INITIAL_OBS_STATUS: ObsServerStatus = {
   running: false,
@@ -63,6 +65,8 @@ export function App() {
     open: false,
     tab: 'channels',
   });
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   const maxBufferRef = useRef(DEFAULT_SETTINGS.appearance.maxBufferMessages);
   const prevPlatformsRef = useRef<PlatformConfig>(DEFAULT_SETTINGS.platforms);
@@ -121,6 +125,22 @@ export function App() {
       syncSettings(nextSettings);
     });
 
+    const unsubUpdate = api.onUpdateAvailable((info) => {
+      if (cancelled) return;
+      setUpdateInfo(info);
+    });
+
+    api
+      .getUpdateInfo()
+      .then((info) => {
+        if (!cancelled && info) {
+          setUpdateInfo(info);
+        }
+      })
+      .catch(() => {
+        // Silent failure: update checks must never disrupt startup.
+      });
+
     api
       .getInitialState()
       .then((initial) => {
@@ -147,6 +167,7 @@ export function App() {
       unsubStatus();
       unsubObs();
       unsubSettings();
+      unsubUpdate();
     };
   }, [syncSettings]);
 
@@ -191,6 +212,14 @@ export function App() {
     await window.multichat.copyToClipboard(text);
   }, []);
 
+  const handleOpenReleasePage = useCallback(async () => {
+    await window.multichat.openReleasePage();
+  }, []);
+
+  const handleDismissUpdate = useCallback(() => {
+    setUpdateDismissed(true);
+  }, []);
+
   if (loadError) {
     return (
       <main className="app-state-screen">
@@ -209,15 +238,27 @@ export function App() {
     );
   }
 
-  if (!hasAtLeastOnePlatform(settings.platforms)) {
-    return (
-      <SetupScreen initialPlatforms={settings.platforms} onSubmit={handleUpdatePlatforms} />
-    );
-  }
-
   const appShellStyle = {
     '--app-font-size': `${settings.appearance.fontSize}px`,
   } as CSSProperties;
+
+  const updateBanner =
+    updateInfo && !updateDismissed ? (
+      <UpdateBanner
+        update={updateInfo}
+        onOpenRelease={handleOpenReleasePage}
+        onDismiss={handleDismissUpdate}
+      />
+    ) : null;
+
+  if (!hasAtLeastOnePlatform(settings.platforms)) {
+    return (
+      <div className="app-shell" style={appShellStyle}>
+        {updateBanner}
+        <SetupScreen initialPlatforms={settings.platforms} onSubmit={handleUpdatePlatforms} />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell" style={appShellStyle}>
@@ -229,6 +270,8 @@ export function App() {
         onOpenChannels={() => setSettingsModal({ open: true, tab: 'channels' })}
         onOpenSettings={() => setSettingsModal({ open: true, tab: 'appearance' })}
       />
+
+      {updateBanner}
 
       <ChatFeed
         messages={messages}

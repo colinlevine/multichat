@@ -11,6 +11,7 @@ import type {
   PlatformConfig,
   PlatformStatus,
   PreloadApi,
+  UpdateInfo,
 } from '../../src/shared/types';
 import { createIdleStatuses, DEFAULT_SETTINGS, sanitizeSettings } from '../../src/shared/validation';
 import { App } from '../../src/renderer/src/App';
@@ -22,10 +23,13 @@ interface MockMultichatController {
   emitStatus: (status: PlatformStatus) => void;
   emitObsStatus: (obsStatus: ObsServerStatus) => void;
   emitSettingsChanged: (settings: AppSettings) => void;
+  emitUpdateAvailable: (info: UpdateInfo) => void;
   unsubscribes: ReturnType<typeof vi.fn>[];
 }
 
-function createMockMultichat(overrides?: Partial<InitialAppState>): MockMultichatController {
+function createMockMultichat(
+  overrides?: Partial<InitialAppState> & { updateInfo?: UpdateInfo | null },
+): MockMultichatController {
   let currentSettings: AppSettings = overrides?.settings
     ? sanitizeSettings(overrides.settings)
     : sanitizeSettings(DEFAULT_SETTINGS);
@@ -44,6 +48,8 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
   const statusListeners = new Set<(status: PlatformStatus) => void>();
   const obsListeners = new Set<(obsStatus: ObsServerStatus) => void>();
   const settingsListeners = new Set<(settings: AppSettings) => void>();
+  const updateListeners = new Set<(info: UpdateInfo) => void>();
+  let currentUpdateInfo: UpdateInfo | null = overrides?.updateInfo ?? null;
   const unsubscribes: ReturnType<typeof vi.fn>[] = [];
 
   const api: PreloadApi = {
@@ -134,6 +140,16 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
       unsubscribes.push(unsub);
       return unsub;
     }),
+    getUpdateInfo: vi.fn(async () => currentUpdateInfo),
+    onUpdateAvailable: vi.fn((cb) => {
+      updateListeners.add(cb);
+      const unsub = vi.fn(() => {
+        updateListeners.delete(cb);
+      });
+      unsubscribes.push(unsub);
+      return unsub;
+    }),
+    openReleasePage: vi.fn(async () => {}),
   };
 
   window.multichat = api;
@@ -156,6 +172,10 @@ function createMockMultichat(overrides?: Partial<InitialAppState>): MockMulticha
     emitSettingsChanged: (settings) => {
       currentSettings = settings;
       for (const cb of settingsListeners) cb(settings);
+    },
+    emitUpdateAvailable: (info) => {
+      currentUpdateInfo = info;
+      for (const cb of updateListeners) cb(info);
     },
     unsubscribes,
   };
@@ -352,9 +372,9 @@ describe('multichat renderer UI', () => {
     });
     expect(screen.queryByText('Live from X!')).not.toBeInTheDocument();
 
-    // Unmount cleans up all 5 subscriptions
+    // Unmount cleans up all 6 subscriptions
     unmount();
-    expect(mock.unsubscribes).toHaveLength(5);
+    expect(mock.unsubscribes).toHaveLength(6);
     for (const unsub of mock.unsubscribes) {
       expect(unsub).toHaveBeenCalledTimes(1);
     }
@@ -854,5 +874,71 @@ describe('multichat renderer UI', () => {
       expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('72px');
       expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('72px');
     });
+  });
+
+  it('shows the update banner below the top bar, opens the release page, and dismisses it for the current session', async () => {
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /twitch shroud/i });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    act(() => {
+      mock.emitUpdateAvailable({
+        currentVersion: '0.1.0',
+        latestVersion: '0.2.0',
+        releaseUrl: 'https://github.com/colinlevine/multichat/releases/tag/v0.2.0',
+      });
+    });
+
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent(/update available:\s*v0\.2\.0/i);
+    expect(banner).toHaveTextContent(/current v0\.1\.0/i);
+
+    const header = screen.getByRole('banner');
+    const feed = screen.getByRole('log');
+    expect(header.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.compareDocumentPosition(feed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(within(banner).getByRole('button', { name: /download/i }));
+    expect(mock.api.openReleasePage).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(banner).getByRole('button', { name: /dismiss update notification/i }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(mock.api.updateSettings).not.toHaveBeenCalled();
+
+    // Subsequent update events in the same session stay dismissed
+    act(() => {
+      mock.emitUpdateAvailable({
+        currentVersion: '0.1.0',
+        latestVersion: '0.2.1',
+        releaseUrl: 'https://github.com/colinlevine/multichat/releases/tag/v0.2.1',
+      });
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows an already-available update on the setup screen and allows dismissing it', async () => {
+    createMockMultichat({
+      updateInfo: {
+        currentVersion: '0.1.0',
+        latestVersion: '0.2.0',
+        releaseUrl: 'https://github.com/colinlevine/multichat/releases/tag/v0.2.0',
+      },
+    });
+
+    render(<App />);
+    await screen.findByRole('button', { name: /start multichat/i });
+
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent(/v0\.2\.0/i);
+
+    fireEvent.click(within(banner).getByRole('button', { name: /dismiss update notification/i }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

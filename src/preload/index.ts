@@ -7,6 +7,7 @@ import {
   type PlatformStatus,
   type PreloadApi,
   type AppSettings,
+  type UpdateInfo,
 } from '../shared/types';
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -27,6 +28,9 @@ const api: PreloadApi = {
   onPlatformStatus: (cb) => subscribe<PlatformStatus>(IPC_CHANNELS.PLATFORM_STATUS, cb),
   onObsStatus: (cb) => subscribe<ObsServerStatus>(IPC_CHANNELS.OBS_STATUS, cb),
   onSettingsChanged: (cb) => subscribe<AppSettings>(IPC_CHANNELS.SETTINGS_CHANGED, cb),
+  getUpdateInfo: () => ipcRenderer.invoke(IPC_CHANNELS.GET_UPDATE_INFO),
+  onUpdateAvailable: (cb) => subscribe<UpdateInfo>(IPC_CHANNELS.UPDATE_AVAILABLE, cb),
+  openReleasePage: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_RELEASE_PAGE),
 };
 
 contextBridge.exposeInMainWorld('multichat', api);
