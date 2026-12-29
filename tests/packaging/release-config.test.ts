@@ -155,7 +155,7 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(ci).toContain('bash scripts/verify.sh --invariants-only');
     expect(ci).toContain('bash scripts/measure.sh --check');
     expect(ci).toContain('Verification & Budget (Ubuntu)');
-    expect(ci).toContain('Additional verification (Ubuntu)');
+    expect(ci).toContain('#### Verification & Budget (Ubuntu)');
     expect(ci).toContain('pull-requests: write');
     expect(ci).toContain('/issues/${env.PR_NUMBER}/comments');
   });

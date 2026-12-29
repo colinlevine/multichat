@@ -288,7 +288,7 @@ jobs:
               `| Windows | ${badge(env.WIN_TESTS)} | ${env.WIN_TESTS_SUMMARY || "unavailable"} |`,
               `| macOS | ${badge(env.MAC_TESTS)} | ${env.MAC_TESTS_SUMMARY || "unavailable"} |`,
               "",
-              "#### Additional verification (Ubuntu)",
+              "#### Verification & Budget (Ubuntu)",
               "| Check | Status | Details |",
               "|---|---|---|",
               `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK)} | Main, preload, and renderer strict checks |`,
