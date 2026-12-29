@@ -11,6 +11,12 @@ let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
+// Disable GPU hardware acceleration on Windows to avoid Chromium
+// DirectComposition/MPO/VRR (G-Sync/FreeSync) flicker on dark backgrounds.
+if (process.platform === 'win32') {
+  app.disableHardwareAcceleration();
+}
+
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
@@ -56,6 +62,7 @@ function createMainWindow(): BrowserWindow {
     height: 840,
     minWidth: 420,
     minHeight: 480,
+    show: false,
     backgroundColor: '#111114',
     title: 'multichat',
     icon: loadAppIcon(),
@@ -66,6 +73,12 @@ function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show();
+    }
   });
 
   if (process.platform !== 'darwin') {

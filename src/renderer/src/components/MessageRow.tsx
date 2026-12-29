@@ -88,7 +88,7 @@ function groupSegments(segments: MessageSegment[]): RenderToken[] {
 
 interface MessageRowProps {
   message: ChatMessage;
-  index: number;
+  isAlt: boolean;
   showTimestamps: boolean;
   compactMode: boolean;
   showBadges: boolean;
@@ -96,7 +96,7 @@ interface MessageRowProps {
 
 export const MessageRow = memo(function MessageRow({
   message,
-  index,
+  isAlt,
   showTimestamps,
   compactMode,
   showBadges,
@@ -107,7 +107,7 @@ export const MessageRow = memo(function MessageRow({
 
   const rowClasses = ['chat-row'];
   if (compactMode) rowClasses.push('chat-row--compact');
-  if (index % 2 === 1) rowClasses.push('chat-row--alt');
+  if (isAlt) rowClasses.push('chat-row--alt');
   if (message.highlight?.kind === 'superchat') rowClasses.push('chat-row--superchat');
   if (message.highlight?.kind === 'membership') rowClasses.push('chat-row--membership');
 

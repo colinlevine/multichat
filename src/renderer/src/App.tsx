@@ -17,7 +17,7 @@ import {
   DEFAULT_SETTINGS,
   hasAtLeastOnePlatform,
 } from '../../shared/validation';
-import { ChatFeed } from './components/ChatFeed';
+import { ChatFeed, type FeedMessage } from './components/ChatFeed';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { SetupScreen } from './components/SetupScreen';
 import { TopBar } from './components/TopBar';
@@ -29,8 +29,8 @@ const INITIAL_OBS_STATUS: ObsServerStatus = {
   port: null,
 };
 
-function applyChatDelete(messages: ChatMessage[], ev: ChatDeleteEvent): ChatMessage[] {
-  return messages.filter((msg) => {
+function applyChatDelete(messages: FeedMessage[], ev: ChatDeleteEvent): FeedMessage[] {
+  return messages.filter(({ message: msg }) => {
     if (msg.platform !== ev.platform) return true;
     if (ev.messageId) {
       return msg.id !== ev.messageId;
@@ -42,7 +42,7 @@ function applyChatDelete(messages: ChatMessage[], ev: ChatDeleteEvent): ChatMess
   });
 }
 
-function clampMessages(messages: ChatMessage[], limit: number): ChatMessage[] {
+function clampMessages(messages: FeedMessage[], limit: number): FeedMessage[] {
   if (messages.length <= limit) return messages;
   return messages.slice(messages.length - limit);
 }
@@ -54,7 +54,7 @@ export function App() {
   const [statuses, setStatuses] = useState<Record<PlatformId, PlatformStatus>>(() =>
     createIdleStatuses(),
   );
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<FeedMessage[]>([]);
   const [obsStatus, setObsStatus] = useState<ObsServerStatus>(INITIAL_OBS_STATUS);
   const [visiblePlatforms, setVisiblePlatforms] = useState<Record<PlatformId, boolean>>({
     twitch: true,
@@ -70,6 +70,13 @@ export function App() {
 
   const maxBufferRef = useRef(DEFAULT_SETTINGS.appearance.maxBufferMessages);
   const prevPlatformsRef = useRef<PlatformConfig>(DEFAULT_SETTINGS.platforms);
+  const nextMessageSeqRef = useRef(0);
+
+  const tagMessage = useCallback((message: ChatMessage): FeedMessage => {
+    const seq = nextMessageSeqRef.current;
+    nextMessageSeqRef.current += 1;
+    return { message, isAlt: seq % 2 === 1 };
+  }, []);
 
   const syncSettings = useCallback((nextSettings: AppSettings) => {
     const prevPlatforms = prevPlatformsRef.current;
@@ -89,6 +96,7 @@ export function App() {
       });
     }
     if (!hasAtLeastOnePlatform(nextSettings.platforms)) {
+      nextMessageSeqRef.current = 0;
       setMessages([]);
       setSettingsModal((prev) => (prev.open ? { ...prev, open: false } : prev));
     } else {
@@ -102,7 +110,7 @@ export function App() {
 
     const unsubMessage = api.onChatMessage((msg) => {
       if (cancelled) return;
-      setMessages((prev) => clampMessages([...prev, msg], maxBufferRef.current));
+      setMessages((prev) => clampMessages([...prev, tagMessage(msg)], maxBufferRef.current));
     });
 
     const unsubDelete = api.onChatDelete((ev) => {
@@ -150,7 +158,10 @@ export function App() {
         setSettings(initial.settings);
         setStatuses(initial.statuses);
         setMessages(
-          clampMessages(initial.messages, initial.settings.appearance.maxBufferMessages),
+          clampMessages(
+            initial.messages.map(tagMessage),
+            initial.settings.appearance.maxBufferMessages,
+          ),
         );
         setObsStatus(initial.obsStatus);
         setLoaded(true);
@@ -169,7 +180,7 @@ export function App() {
       unsubSettings();
       unsubUpdate();
     };
-  }, [syncSettings]);
+  }, [syncSettings, tagMessage]);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
