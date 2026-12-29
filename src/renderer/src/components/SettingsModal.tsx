@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   AppearanceSettingsPatch,
   AppSettings,
@@ -6,11 +6,31 @@ import type {
   ObsOverlaySettingsPatch,
   ObsServerStatus,
   PlatformConfig,
+  PlatformId,
 } from '../../../shared/types';
 import { MIN_FONT_SIZE, normalizePlatforms } from '../../../shared/validation';
 import { PlatformIcon } from './PlatformIcon';
+import { SettingsNumberField } from './SettingsNumberField';
 
 export type SettingsTab = 'channels' | 'obs' | 'appearance';
+
+const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+  { id: 'channels', label: 'Channels' },
+  { id: 'obs', label: 'OBS Browser Source' },
+  { id: 'appearance', label: 'Appearance' },
+];
+
+const BADGE_PLATFORMS: ReadonlyArray<{ id: PlatformId; label: string }> = [
+  { id: 'twitch', label: 'Twitch Badges' },
+  { id: 'youtube', label: 'YouTube Badges' },
+  { id: 'x', label: 'X Badges' },
+];
+
+const CHANNEL_FIELDS: ReadonlyArray<{ id: PlatformId; label: string; placeholder: string }> = [
+  { id: 'twitch', label: 'Twitch', placeholder: 'handle' },
+  { id: 'youtube', label: 'YouTube', placeholder: 'handle or live URL' },
+  { id: 'x', label: 'X', placeholder: 'handle or broadcast URL' },
+];
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -51,35 +71,17 @@ function ChatBadgeToggles({
       </label>
 
       <div className="checkbox-sublist" role="group" aria-label="Chat badges by platform">
-        <label className={subRowClass}>
-          <input
-            type="checkbox"
-            checked={chatBadges.twitch}
-            disabled={!showChatBadges}
-            onChange={(e) => onTogglePlatform({ twitch: e.target.checked })}
-          />
-          <span>Twitch Badges</span>
-        </label>
-
-        <label className={subRowClass}>
-          <input
-            type="checkbox"
-            checked={chatBadges.youtube}
-            disabled={!showChatBadges}
-            onChange={(e) => onTogglePlatform({ youtube: e.target.checked })}
-          />
-          <span>YouTube Badges</span>
-        </label>
-
-        <label className={subRowClass}>
-          <input
-            type="checkbox"
-            checked={chatBadges.x}
-            disabled={!showChatBadges}
-            onChange={(e) => onTogglePlatform({ x: e.target.checked })}
-          />
-          <span>X Badges</span>
-        </label>
+        {BADGE_PLATFORMS.map(({ id, label }) => (
+          <label key={id} className={subRowClass}>
+            <input
+              type="checkbox"
+              checked={chatBadges[id]}
+              disabled={!showChatBadges}
+              onChange={(e) => onTogglePlatform({ [id]: e.target.checked })}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
       </div>
     </div>
   );
@@ -100,113 +102,124 @@ function SettingsModalBody({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
   // Channels draft
-  const [twitch, setTwitch] = useState(settings.platforms.twitch);
-  const [youtube, setYoutube] = useState(settings.platforms.youtube);
-  const [x, setX] = useState(settings.platforms.x);
+  const [channelsDraft, setChannelsDraft] = useState<PlatformConfig>(() => ({
+    ...settings.platforms,
+  }));
   const [savingChannels, setSavingChannels] = useState(false);
   const [channelsError, setChannelsError] = useState<string | null>(null);
 
-  // OBS numeric drafts (booleans update live)
-  const [obsPort, setObsPort] = useState(String(settings.obsOverlay.port));
-  const [obsFontSize, setObsFontSize] = useState(String(settings.obsOverlay.fontSize));
-  const [obsMaxMessages, setObsMaxMessages] = useState(String(settings.obsOverlay.maxMessages));
-  const [obsFadeSeconds, setObsFadeSeconds] = useState(
-    String(settings.obsOverlay.fadeAfterSeconds),
-  );
-  const [obsSaved, setObsSaved] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
+  const normalizedChannels = normalizePlatforms(channelsDraft);
+  const channelsDirty =
+    normalizedChannels.twitch !== settings.platforms.twitch ||
+    normalizedChannels.youtube !== settings.platforms.youtube ||
+    normalizedChannels.x !== settings.platforms.x;
 
-  // Appearance numeric drafts (booleans update live)
-  const [appFontSize, setAppFontSize] = useState(String(settings.appearance.fontSize));
-  const [appBufferSize, setAppBufferSize] = useState(String(settings.appearance.maxBufferMessages));
-  const [appSaved, setAppSaved] = useState(false);
+  // UI feedback & transient timers
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [savedIndicatorVisible, setSavedIndicatorVisible] = useState(false);
   const [experimentalOpen, setExperimentalOpen] = useState(false);
   const [initialHardwareAcceleration] = useState(() => settings.appearance.hardwareAcceleration);
 
+  const mountedRef = useRef(true);
+  const copyTimerRef = useRef<number | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+  const flushersRef = useRef<Set<() => void>>(new Set());
+
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     };
   }, []);
 
+  const showSavedIndicator = useCallback(() => {
+    setSavedIndicatorVisible(true);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedIndicatorVisible(false);
+      savedTimerRef.current = null;
+    }, 1800);
+  }, []);
+
+  const registerFlush = useCallback((flush: () => void) => {
+    const flushers = flushersRef.current;
+    flushers.add(flush);
+    return () => {
+      flushers.delete(flush);
+    };
+  }, []);
+
+  const flushPendingNumbers = useCallback(() => {
+    for (const flush of flushersRef.current) flush();
+  }, []);
+
+  const handleClose = useCallback(() => {
+    flushPendingNumbers();
+    onClose();
+  }, [flushPendingNumbers, onClose]);
+
+  function handleSelectTab(nextTab: SettingsTab) {
+    if (nextTab === activeTab) return;
+    flushPendingNumbers();
+    setActiveTab(nextTab);
+  }
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        handleClose();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [handleClose]);
 
-  async function handleChannelsSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const saveObs = useCallback(
+    async (patch: ObsOverlaySettingsPatch) => {
+      await onUpdateObs(patch);
+      if (mountedRef.current) showSavedIndicator();
+    },
+    [onUpdateObs, showSavedIndicator],
+  );
+
+  const saveAppearance = useCallback(
+    async (patch: AppearanceSettingsPatch) => {
+      await onUpdateAppearance(patch);
+      if (mountedRef.current) showSavedIndicator();
+    },
+    [onUpdateAppearance, showSavedIndicator],
+  );
+
+  async function submitChannels(nextPlatforms: PlatformConfig, fallbackError: string) {
     setSavingChannels(true);
     setChannelsError(null);
     try {
-      await onSavePlatforms(normalizePlatforms({ twitch, youtube, x }));
+      await onSavePlatforms(nextPlatforms);
       onClose();
     } catch (err) {
-      setChannelsError(err instanceof Error ? err.message : 'Failed to update channels');
+      setChannelsError(err instanceof Error ? err.message : fallbackError);
     } finally {
       setSavingChannels(false);
     }
   }
 
-  async function handleToggleObsEnabled(enabled: boolean) {
-    setObsSaved(false);
-    await onUpdateObs({ enabled });
-  }
-
-  async function handleObsSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleChannelsSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setObsSaved(false);
-    await onUpdateObs({
-      port: Number(obsPort),
-      fontSize: Number(obsFontSize),
-      maxMessages: Number(obsMaxMessages),
-      fadeAfterSeconds: Number(obsFadeSeconds),
-    });
-    setObsSaved(true);
+    if (!channelsDirty) return;
+    await submitChannels(normalizedChannels, 'Failed to update channels');
   }
 
   async function handleCopyObsUrl() {
     if (!obsStatus.url) return;
     await onCopyToClipboard(obsStatus.url);
     setCopiedUrl(true);
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => {
       setCopiedUrl(false);
       copyTimerRef.current = null;
     }, 2000);
-  }
-
-  async function handleAppearanceSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setAppSaved(false);
-    await onUpdateAppearance({
-      fontSize: Number(appFontSize),
-      maxBufferMessages: Number(appBufferSize),
-    });
-    setAppSaved(true);
-  }
-
-  async function handleClearAllChannels() {
-    setSavingChannels(true);
-    setChannelsError(null);
-    try {
-      await onSavePlatforms({ twitch: '', youtube: '', x: '' });
-      onClose();
-    } catch (err) {
-      setChannelsError(err instanceof Error ? err.message : 'Failed to clear channels');
-    } finally {
-      setSavingChannels(false);
-    }
   }
 
   return (
@@ -216,52 +229,48 @@ function SettingsModalBody({
       aria-modal="true"
       aria-label="Settings"
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
+        if (event.target === event.currentTarget) handleClose();
       }}
     >
       <div className="modal-panel">
         <header className="modal-header">
           <h2 className="modal-title">Settings</h2>
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onClose}
-            aria-label="Close settings"
-          >
-            ×
-          </button>
+          <div className="modal-header-actions">
+            <span
+              className={
+                savedIndicatorVisible
+                  ? 'modal-save-badge modal-save-badge--visible'
+                  : 'modal-save-badge'
+              }
+              aria-live="polite"
+              data-testid="settings-save-status"
+            >
+              {savedIndicatorVisible ? 'Saved' : ''}
+            </span>
+            <button
+              type="button"
+              className="modal-close"
+              onClick={handleClose}
+              aria-label="Close settings"
+            >
+              ×
+            </button>
+          </div>
         </header>
 
         <nav className="modal-tabs" role="tablist" aria-label="Settings sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'channels'}
-            className={activeTab === 'channels' ? 'modal-tab modal-tab--active' : 'modal-tab'}
-            onClick={() => setActiveTab('channels')}
-          >
-            Channels
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'obs'}
-            className={activeTab === 'obs' ? 'modal-tab modal-tab--active' : 'modal-tab'}
-            onClick={() => setActiveTab('obs')}
-          >
-            OBS Browser Source
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'appearance'}
-            className={activeTab === 'appearance' ? 'modal-tab modal-tab--active' : 'modal-tab'}
-            onClick={() => setActiveTab('appearance')}
-          >
-            Appearance
-          </button>
+          {SETTINGS_TABS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === id}
+              className={activeTab === id ? 'modal-tab modal-tab--active' : 'modal-tab'}
+              onClick={() => handleSelectTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
 
         <div className="modal-body">
@@ -271,56 +280,26 @@ function SettingsModalBody({
                 Add a handle, edit an existing channel, or clear a box to remove a platform live.
               </p>
 
-              <div className="field-group">
-                <label className="field-label" htmlFor="settings-twitch">
-                  <PlatformIcon platform="twitch" size={15} />
-                  <span>Twitch</span>
-                </label>
-                <input
-                  id="settings-twitch"
-                  className="field-input"
-                  type="text"
-                  value={twitch}
-                  onChange={(e) => setTwitch(e.target.value)}
-                  placeholder="handle"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="settings-youtube">
-                  <PlatformIcon platform="youtube" size={15} />
-                  <span>YouTube</span>
-                </label>
-                <input
-                  id="settings-youtube"
-                  className="field-input"
-                  type="text"
-                  value={youtube}
-                  onChange={(e) => setYoutube(e.target.value)}
-                  placeholder="handle or live URL"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="settings-x">
-                  <PlatformIcon platform="x" size={15} />
-                  <span>X</span>
-                </label>
-                <input
-                  id="settings-x"
-                  className="field-input"
-                  type="text"
-                  value={x}
-                  onChange={(e) => setX(e.target.value)}
-                  placeholder="handle or broadcast URL"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
+              {CHANNEL_FIELDS.map(({ id, label, placeholder }) => (
+                <div key={id} className="field-group">
+                  <label className="field-label" htmlFor={`settings-${id}`}>
+                    <PlatformIcon platform={id} size={15} />
+                    <span>{label}</span>
+                  </label>
+                  <input
+                    id={`settings-${id}`}
+                    className="field-input"
+                    type="text"
+                    value={channelsDraft[id]}
+                    onChange={(e) =>
+                      setChannelsDraft((prev) => ({ ...prev, [id]: e.target.value }))
+                    }
+                    placeholder={placeholder}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+              ))}
 
               {channelsError ? (
                 <p className="field-error" role="alert">
@@ -332,7 +311,11 @@ function SettingsModalBody({
                 <button type="button" className="btn" onClick={onClose}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn--primary" disabled={savingChannels}>
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={!channelsDirty || savingChannels}
+                >
                   {savingChannels ? 'Saving…' : 'Save channels'}
                 </button>
               </div>
@@ -348,7 +331,12 @@ function SettingsModalBody({
                     type="button"
                     className="btn btn--sm btn--danger"
                     disabled={savingChannels}
-                    onClick={() => void handleClearAllChannels()}
+                    onClick={() =>
+                      void submitChannels(
+                        { twitch: '', youtube: '', x: '' },
+                        'Failed to clear channels',
+                      )
+                    }
                   >
                     Clear all channels
                   </button>
@@ -358,12 +346,12 @@ function SettingsModalBody({
           ) : null}
 
           {activeTab === 'obs' ? (
-            <form className="settings-section" onSubmit={handleObsSubmit}>
+            <div className="settings-section">
               <label className="checkbox-row">
                 <input
                   type="checkbox"
                   checked={settings.obsOverlay.enabled}
-                  onChange={(e) => void handleToggleObsEnabled(e.target.checked)}
+                  onChange={(e) => void saveObs({ enabled: e.target.checked })}
                 />
                 <span>Enable OBS Browser Source</span>
               </label>
@@ -406,71 +394,52 @@ function SettingsModalBody({
               )}
 
               <div className="settings-grid">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="obs-port">
-                    Port
-                  </label>
-                  <input
-                    id="obs-port"
-                    className="field-input field-input--mono"
-                    type="number"
-                    min={1024}
-                    max={65535}
-                    value={obsPort}
-                    onChange={(e) => setObsPort(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="obs-port"
+                  label="Port"
+                  value={settings.obsOverlay.port}
+                  min={1024}
+                  max={65535}
+                  mono
+                  onCommit={(port) => saveObs({ port })}
+                  registerFlush={registerFlush}
+                />
 
-                <div className="field-group">
-                  <label className="field-label" htmlFor="obs-font-size">
-                    Font Size (px)
-                  </label>
-                  <input
-                    id="obs-font-size"
-                    className="field-input"
-                    type="number"
-                    min={MIN_FONT_SIZE}
-                    value={obsFontSize}
-                    onChange={(e) => setObsFontSize(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="obs-font-size"
+                  label="Font Size (px)"
+                  value={settings.obsOverlay.fontSize}
+                  min={MIN_FONT_SIZE}
+                  onCommit={(fontSize) => saveObs({ fontSize })}
+                  registerFlush={registerFlush}
+                />
 
-                <div className="field-group">
-                  <label className="field-label" htmlFor="obs-max-messages">
-                    Max Messages
-                  </label>
-                  <input
-                    id="obs-max-messages"
-                    className="field-input"
-                    type="number"
-                    min={5}
-                    max={200}
-                    value={obsMaxMessages}
-                    onChange={(e) => setObsMaxMessages(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="obs-max-messages"
+                  label="Max Messages"
+                  value={settings.obsOverlay.maxMessages}
+                  min={5}
+                  max={200}
+                  onCommit={(maxMessages) => saveObs({ maxMessages })}
+                  registerFlush={registerFlush}
+                />
 
-                <div className="field-group">
-                  <label className="field-label" htmlFor="obs-fade-seconds">
-                    Fade After (seconds)
-                  </label>
-                  <input
-                    id="obs-fade-seconds"
-                    className="field-input"
-                    type="number"
-                    min={0}
-                    max={3600}
-                    value={obsFadeSeconds}
-                    onChange={(e) => setObsFadeSeconds(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="obs-fade-seconds"
+                  label="Fade After (seconds)"
+                  value={settings.obsOverlay.fadeAfterSeconds}
+                  min={0}
+                  max={3600}
+                  onCommit={(fadeAfterSeconds) => saveObs({ fadeAfterSeconds })}
+                  registerFlush={registerFlush}
+                />
               </div>
 
               <label className="checkbox-row">
                 <input
                   type="checkbox"
                   checked={settings.obsOverlay.showTimestamps}
-                  onChange={(e) => void onUpdateObs({ showTimestamps: e.target.checked })}
+                  onChange={(e) => void saveObs({ showTimestamps: e.target.checked })}
                 />
                 <span>Show Timestamps</span>
               </label>
@@ -479,7 +448,7 @@ function SettingsModalBody({
                 <input
                   type="checkbox"
                   checked={settings.obsOverlay.showPlatformBadges}
-                  onChange={(e) => void onUpdateObs({ showPlatformBadges: e.target.checked })}
+                  onChange={(e) => void saveObs({ showPlatformBadges: e.target.checked })}
                 />
                 <span>Show Platform Badges</span>
               </label>
@@ -487,57 +456,40 @@ function SettingsModalBody({
               <ChatBadgeToggles
                 showChatBadges={settings.obsOverlay.showChatBadges}
                 chatBadges={settings.obsOverlay.chatBadges}
-                onToggleMaster={(enabled) => void onUpdateObs({ showChatBadges: enabled })}
-                onTogglePlatform={(patch) => void onUpdateObs({ chatBadges: patch })}
+                onToggleMaster={(enabled) => void saveObs({ showChatBadges: enabled })}
+                onTogglePlatform={(patch) => void saveObs({ chatBadges: patch })}
               />
-
-              <div className="settings-actions">
-                {obsSaved ? <span className="save-feedback">Overlay settings saved</span> : null}
-                <button type="submit" className="btn btn--primary">
-                  Apply overlay settings
-                </button>
-              </div>
-            </form>
+            </div>
           ) : null}
 
           {activeTab === 'appearance' ? (
-            <form className="settings-section" onSubmit={handleAppearanceSubmit}>
+            <div className="settings-section">
               <div className="settings-grid">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="app-font-size">
-                    Font Size (px)
-                  </label>
-                  <input
-                    id="app-font-size"
-                    className="field-input"
-                    type="number"
-                    min={MIN_FONT_SIZE}
-                    value={appFontSize}
-                    onChange={(e) => setAppFontSize(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="app-font-size"
+                  label="Font Size (px)"
+                  value={settings.appearance.fontSize}
+                  min={MIN_FONT_SIZE}
+                  onCommit={(fontSize) => saveAppearance({ fontSize })}
+                  registerFlush={registerFlush}
+                />
 
-                <div className="field-group">
-                  <label className="field-label" htmlFor="app-buffer-size">
-                    Buffer Size (messages)
-                  </label>
-                  <input
-                    id="app-buffer-size"
-                    className="field-input"
-                    type="number"
-                    min={50}
-                    max={5000}
-                    value={appBufferSize}
-                    onChange={(e) => setAppBufferSize(e.target.value)}
-                  />
-                </div>
+                <SettingsNumberField
+                  id="app-buffer-size"
+                  label="Buffer Size (messages)"
+                  value={settings.appearance.maxBufferMessages}
+                  min={50}
+                  max={5000}
+                  onCommit={(maxBufferMessages) => saveAppearance({ maxBufferMessages })}
+                  registerFlush={registerFlush}
+                />
               </div>
 
               <label className="checkbox-row">
                 <input
                   type="checkbox"
                   checked={settings.appearance.showTimestamps}
-                  onChange={(e) => void onUpdateAppearance({ showTimestamps: e.target.checked })}
+                  onChange={(e) => void saveAppearance({ showTimestamps: e.target.checked })}
                 />
                 <span>Show Timestamps</span>
               </label>
@@ -546,7 +498,7 @@ function SettingsModalBody({
                 <input
                   type="checkbox"
                   checked={settings.appearance.compactMode}
-                  onChange={(e) => void onUpdateAppearance({ compactMode: e.target.checked })}
+                  onChange={(e) => void saveAppearance({ compactMode: e.target.checked })}
                 />
                 <span>Compact Mode</span>
               </label>
@@ -555,7 +507,7 @@ function SettingsModalBody({
                 <input
                   type="checkbox"
                   checked={settings.appearance.animateEmotes}
-                  onChange={(e) => void onUpdateAppearance({ animateEmotes: e.target.checked })}
+                  onChange={(e) => void saveAppearance({ animateEmotes: e.target.checked })}
                 />
                 <span>Animate Emotes</span>
               </label>
@@ -563,16 +515,9 @@ function SettingsModalBody({
               <ChatBadgeToggles
                 showChatBadges={settings.appearance.showChatBadges}
                 chatBadges={settings.appearance.chatBadges}
-                onToggleMaster={(enabled) => void onUpdateAppearance({ showChatBadges: enabled })}
-                onTogglePlatform={(patch) => void onUpdateAppearance({ chatBadges: patch })}
+                onToggleMaster={(enabled) => void saveAppearance({ showChatBadges: enabled })}
+                onTogglePlatform={(patch) => void saveAppearance({ chatBadges: patch })}
               />
-
-              <div className="settings-actions">
-                {appSaved ? <span className="save-feedback">Appearance saved</span> : null}
-                <button type="submit" className="btn btn--primary">
-                  Apply appearance
-                </button>
-              </div>
 
               <div className="settings-divider" />
 
@@ -604,7 +549,7 @@ function SettingsModalBody({
                         type="checkbox"
                         checked={settings.appearance.hardwareAcceleration}
                         onChange={(e) =>
-                          void onUpdateAppearance({ hardwareAcceleration: e.target.checked })
+                          void saveAppearance({ hardwareAcceleration: e.target.checked })
                         }
                       />
                       <span>Enable Hardware Acceleration</span>
@@ -621,7 +566,7 @@ function SettingsModalBody({
                   </div>
                 ) : null}
               </div>
-            </form>
+            </div>
           ) : null}
         </div>
       </div>
