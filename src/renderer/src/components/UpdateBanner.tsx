@@ -29,11 +29,11 @@ export function UpdateBanner({ update, onOpenRelease, onDismiss }: UpdateBannerP
           aria-label="Dismiss update notification"
           title="Dismiss for this session"
         >
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
-              d="M3.5 3.5l7 7m0-7l-7 7"
+              d="M5 5l10 10m0-10L5 15"
               stroke="currentColor"
-              strokeWidth="1.75"
+              strokeWidth="2"
               strokeLinecap="round"
             />
           </svg>
