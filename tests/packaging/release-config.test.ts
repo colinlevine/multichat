@@ -106,14 +106,14 @@ describe('cross-platform packaging assets and release workflow', () => {
     }
   });
 
-  it('defines a cross-platform GitHub Actions release workflow on Node 22', () => {
+  it('defines a cross-platform GitHub Actions release workflow on Node 24', () => {
     const workflowPath = resolve(REPO_ROOT, '.github/workflows/release.yml');
     expect(existsSync(workflowPath)).toBe(true);
 
     const workflow = readRepoFile('.github/workflows/release.yml');
     expect(workflow).toMatch(/tags:\s*\n\s*-\s*['"]?v\*['"]?/);
     expect(workflow).toContain('workflow_dispatch');
-    expect(workflow).toMatch(/node-version:\s*['"]?22['"]?/);
+    expect(workflow).toMatch(/node-version:\s*['"]?24['"]?/);
     expect(workflow).toContain('bash scripts/verify.sh');
     expect(workflow).toContain('npx electron-builder');
 
