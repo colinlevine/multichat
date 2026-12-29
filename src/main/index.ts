@@ -11,6 +11,10 @@ let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
+// Force standard sRGB output across all platforms to avoid OS/HDR color-profile
+// remapping flicker and color shifts on dark backgrounds while keeping GPU accel on.
+app.commandLine.appendSwitch('force-color-profile', 'srgb');
+
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
@@ -56,6 +60,7 @@ function createMainWindow(): BrowserWindow {
     height: 840,
     minWidth: 420,
     minHeight: 480,
+    show: false,
     backgroundColor: '#111114',
     title: 'multichat',
     icon: loadAppIcon(),
@@ -66,6 +71,12 @@ function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show();
+    }
   });
 
   if (process.platform !== 'darwin') {

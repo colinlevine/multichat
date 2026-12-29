@@ -941,4 +941,56 @@ describe('multichat renderer UI', () => {
     fireEvent.click(within(banner).getByRole('button', { name: /dismiss update notification/i }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
+
+  it('preserves alternating row shading on existing messages when the buffer trims old messages', async () => {
+    const initialMessages: ChatMessage[] = Array.from({ length: 50 }, (_, i) => ({
+      id: `msg-${i}`,
+      platform: 'twitch',
+      authorName: 'alice',
+      authorDisplayName: 'Alice',
+      badges: [],
+      rawText: `line ${i}`,
+      timestamp: 1_700_000_000_000 + i * 1000,
+      segments: [{ type: 'text', text: `line ${i}` }],
+    }));
+
+    const mock = createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          maxBufferMessages: 50,
+        },
+      },
+      messages: initialMessages,
+    });
+
+    const { container } = render(<App />);
+    await screen.findByText('line 49');
+
+    const rowBefore1 = container.querySelector('[data-message-id="msg-1"]');
+    const rowBefore2 = container.querySelector('[data-message-id="msg-2"]');
+    expect(rowBefore1).toHaveClass('chat-row--alt');
+    expect(rowBefore2).not.toHaveClass('chat-row--alt');
+
+    act(() => {
+      mock.emitMessage({
+        id: 'msg-50',
+        platform: 'twitch',
+        authorName: 'alice',
+        authorDisplayName: 'Alice',
+        badges: [],
+        rawText: 'line 50',
+        timestamp: 1_700_000_050_000,
+        segments: [{ type: 'text', text: 'line 50' }],
+      });
+    });
+
+    await screen.findByText('line 50');
+    expect(container.querySelector('[data-message-id="msg-0"]')).toBeNull();
+    expect(container.querySelector('[data-message-id="msg-1"]')).toHaveClass('chat-row--alt');
+    expect(container.querySelector('[data-message-id="msg-2"]')).not.toHaveClass('chat-row--alt');
+    expect(container.querySelector('[data-message-id="msg-50"]')).not.toHaveClass('chat-row--alt');
+  });
 });

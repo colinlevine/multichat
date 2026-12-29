@@ -378,6 +378,7 @@ input {
   border-left: 3px solid transparent;
   word-break: break-word;
   overflow-wrap: anywhere;
+  contain: layout style;
 }
 
 .chat-row--compact {
