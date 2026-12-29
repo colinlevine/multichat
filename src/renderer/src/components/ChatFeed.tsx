@@ -10,8 +10,13 @@ import { MessageRow } from './MessageRow';
 
 const BOTTOM_THRESHOLD_PX = 28;
 
+export interface FeedMessage {
+  message: ChatMessage;
+  isAlt: boolean;
+}
+
 interface ChatFeedProps {
-  messages: ChatMessage[];
+  messages: FeedMessage[];
   visiblePlatforms: Record<PlatformId, boolean>;
   configuredPlatforms: PlatformConfig;
   appearance: AppearanceSettings;
@@ -27,7 +32,7 @@ export function ChatFeed({
   const [isPaused, setIsPaused] = useState(false);
 
   const filteredMessages = useMemo(() => {
-    const visible = messages.filter((msg) => visiblePlatforms[msg.platform]);
+    const visible = messages.filter((entry) => visiblePlatforms[entry.message.platform]);
     if (visible.length > appearance.maxBufferMessages) {
       return visible.slice(visible.length - appearance.maxBufferMessages);
     }
@@ -84,11 +89,11 @@ export function ChatFeed({
               : 'All configured platforms are hidden. Click a platform pill above to show chat.'}
           </div>
         ) : (
-          filteredMessages.map((msg, index) => (
+          filteredMessages.map(({ message: msg, isAlt }) => (
             <MessageRow
               key={msg.id}
               message={msg}
-              index={index}
+              isAlt={isAlt}
               showTimestamps={appearance.showTimestamps}
               compactMode={appearance.compactMode}
               showBadges={appearance.showChatBadges && appearance.chatBadges[msg.platform]}
