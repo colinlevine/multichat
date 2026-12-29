@@ -126,7 +126,10 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--arm64/);
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--x64/);
 
-    expect(workflow).toContain('actions/upload-artifact@v4');
+    expect(workflow).toContain('actions/checkout@v7');
+    expect(workflow).toContain('actions/setup-node@v7');
+    expect(workflow).toContain('actions/upload-artifact@v7');
+    expect(workflow).toContain('actions/download-artifact@v8');
     expect(workflow).toContain('--draft');
   });
 
