@@ -128,6 +128,13 @@ export interface ObsServerStatus {
   error?: string;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  releaseName?: string;
+}
+
 export interface InitialAppState {
   settings: AppSettings;
   statuses: Record<PlatformId, PlatformStatus>;
@@ -154,6 +161,9 @@ export const IPC_CHANNELS = {
   PLATFORM_STATUS: 'multichat:platform-status',
   OBS_STATUS: 'multichat:obs-status',
   SETTINGS_CHANGED: 'multichat:settings-changed',
+  GET_UPDATE_INFO: 'multichat:get-update-info',
+  UPDATE_AVAILABLE: 'multichat:update-available',
+  OPEN_RELEASE_PAGE: 'multichat:open-release-page',
 } as const;
 
 export type ObsOverlaySettingsPatch = Partial<Omit<ObsOverlaySettings, 'chatBadges'>> & {
@@ -178,4 +188,7 @@ export interface PreloadApi {
   onPlatformStatus(cb: (status: PlatformStatus) => void): () => void;
   onObsStatus(cb: (status: ObsServerStatus) => void): () => void;
   onSettingsChanged(cb: (settings: AppSettings) => void): () => void;
+  getUpdateInfo(): Promise<UpdateInfo | null>;
+  onUpdateAvailable(cb: (info: UpdateInfo) => void): () => void;
+  openReleasePage(): Promise<void>;
 }
