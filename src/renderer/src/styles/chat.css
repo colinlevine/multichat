@@ -752,6 +752,32 @@ input {
   color: var(--text-primary);
 }
 
+.modal-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-save-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(34, 197, 94, 0.1);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--status-connected);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.16s ease;
+}
+
+.modal-save-badge--visible {
+  opacity: 1;
+}
+
 .modal-close {
   width: 28px;
   height: 28px;
@@ -906,12 +932,6 @@ input {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.save-feedback {
-  font-size: 0.9em;
-  color: var(--status-connected);
-  margin-right: auto;
 }
 
 .settings-dropdown {
