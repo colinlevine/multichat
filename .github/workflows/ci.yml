@@ -1,10 +1,7 @@
-name: CI
+name: PR CI
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
@@ -224,10 +221,13 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UBUNTU_JOB_RESULT: ${{ needs.verify.result }}
           UBUNTU_TESTS: ${{ needs.verify.outputs.tests }}
           UBUNTU_TESTS_SUMMARY: ${{ needs.verify.outputs.tests_summary }}
+          WIN_JOB_RESULT: ${{ needs.test-windows.result }}
           WIN_TESTS: ${{ needs.test-windows.outputs.tests }}
           WIN_TESTS_SUMMARY: ${{ needs.test-windows.outputs.tests_summary }}
+          MAC_JOB_RESULT: ${{ needs.test-macos.result }}
           MAC_TESTS: ${{ needs.test-macos.outputs.tests }}
           MAC_TESTS_SUMMARY: ${{ needs.test-macos.outputs.tests_summary }}
           TYPECHECK: ${{ needs.verify.outputs.typecheck }}
@@ -244,9 +244,10 @@ jobs:
           node -e '
             const env = process.env;
 
-            const badge = (outcome) => {
-              if (outcome === "success") return "✅ Pass";
-              if (outcome === "failure") return "❌ Fail";
+            const badge = (outcome, fallbackResult) => {
+              const val = outcome || fallbackResult;
+              if (val === "success") return "✅ Pass";
+              if (val === "failure") return "❌ Fail";
               return "⚪ Skipped";
             };
 
@@ -259,19 +260,19 @@ jobs:
                 ? buildS <= 15
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE);
+                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
             const bundleStatus =
               env.OUT_KB && Number.isFinite(outKb)
                 ? outKb <= 2048
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE);
+                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
             const depsStatus =
               env.PROD_DEPS && Number.isFinite(prodDeps)
                 ? prodDeps <= 8
                   ? "✅ Pass"
                   : "❌ Fail"
-                : badge(env.MEASURE);
+                : badge(env.MEASURE, env.UBUNTU_JOB_RESULT);
 
             const shortSha = (env.HEAD_SHA || "").slice(0, 7);
             const shaLink = shortSha
@@ -284,17 +285,17 @@ jobs:
               "#### Tests (`vitest`)",
               "| Platform | Status | Result |",
               "|---|---|---|",
-              `| Ubuntu | ${badge(env.UBUNTU_TESTS)} | ${env.UBUNTU_TESTS_SUMMARY || "unavailable"} |`,
-              `| Windows | ${badge(env.WIN_TESTS)} | ${env.WIN_TESTS_SUMMARY || "unavailable"} |`,
-              `| macOS | ${badge(env.MAC_TESTS)} | ${env.MAC_TESTS_SUMMARY || "unavailable"} |`,
+              `| Ubuntu | ${badge(env.UBUNTU_TESTS, env.UBUNTU_JOB_RESULT)} | ${env.UBUNTU_TESTS_SUMMARY || "see job logs"} |`,
+              `| Windows | ${badge(env.WIN_TESTS, env.WIN_JOB_RESULT)} | ${env.WIN_TESTS_SUMMARY || "see job logs"} |`,
+              `| macOS | ${badge(env.MAC_TESTS, env.MAC_JOB_RESULT)} | ${env.MAC_TESTS_SUMMARY || "see job logs"} |`,
               "",
               "#### Verification & Budget (Ubuntu)",
               "| Check | Status | Details |",
               "|---|---|---|",
-              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK)} | Main, preload, and renderer strict checks |`,
-              `| Lint (\`eslint\`) | ${badge(env.LINT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
+              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK, env.UBUNTU_JOB_RESULT)} | Main, preload, and renderer strict checks |`,
+              `| Lint (\`eslint\`) | ${badge(env.LINT, env.UBUNTU_JOB_RESULT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
               `| Production build (\`electron-vite\`) | ${buildStatus} | Built in \`${env.BUILD_S || "?"}s\` (budget: \`<= 15s\`) |`,
-              `| Security & architecture invariants | ${badge(env.INVARIANTS)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
+              `| Security & architecture invariants | ${badge(env.INVARIANTS, env.UBUNTU_JOB_RESULT)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
               `| Compiled bundle size (\`out/\`) | ${bundleStatus} | \`${env.OUT_KB || "?"} KB\` of \`2048 KB\` budget |`,
               `| Runtime dependencies | ${depsStatus} | \`${env.PROD_DEPS || "?"}\` of \`8\` max (\`package.json\` \`dependencies\`) |`,
               `| Main/preload glue ratio | ℹ️ Info | \`${env.GLUE_PCT || "?"}\` (\`${env.GLUE_LOC || "?"}\` glue LOC / \`${env.CORE_LOC || "?"}\` core LOC) |`,

@@ -149,6 +149,7 @@ describe('cross-platform packaging assets and release workflow', () => {
 
     const ci = readRepoFile('.github/workflows/ci.yml');
     expect(ci).toContain('pull_request:');
+    expect(ci).not.toMatch(/^\s*push:\s*$/m);
     expect(ci).toContain('ubuntu-latest');
     expect(ci).toContain('windows-latest');
     expect(ci).toContain('macos-latest');
@@ -161,5 +162,18 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(ci).toContain('#### Verification & Budget (Ubuntu)');
     expect(ci).toContain('pull-requests: write');
     expect(ci).toContain('/issues/${env.PR_NUMBER}/comments');
+
+    const mainCiPath = resolve(REPO_ROOT, '.github/workflows/main-ci.yml');
+    expect(existsSync(mainCiPath)).toBe(true);
+    const mainCi = readRepoFile('.github/workflows/main-ci.yml');
+    expect(mainCi).toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+    expect(mainCi).not.toContain('pull_request:');
+    expect(mainCi).not.toContain('pull-requests: write');
+    expect(mainCi).toContain('ubuntu-latest');
+    expect(mainCi).toContain('windows-latest');
+    expect(mainCi).toContain('macos-latest');
+    expect(mainCi).toMatch(/node-version:\s*['"]?24['"]?/);
+    expect(mainCi).toContain('bash scripts/verify.sh');
+    expect(mainCi).toContain('bash scripts/measure.sh --check');
   });
 });
