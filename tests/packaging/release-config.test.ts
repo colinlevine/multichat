@@ -143,12 +143,25 @@ describe('cross-platform packaging assets and release workflow', () => {
     }
   });
 
-  it('defines a cross-platform PR CI workflow on Node 24 with PR results reporting', () => {
+  it('defines reusable CI checks on Node 24 called by PR CI without skipped main jobs', () => {
     const ciPath = resolve(REPO_ROOT, '.github/workflows/ci.yml');
+    const prCiPath = resolve(REPO_ROOT, '.github/workflows/pr-ci.yml');
     expect(existsSync(ciPath)).toBe(true);
+    expect(existsSync(prCiPath)).toBe(true);
+
+    const prCi = readRepoFile('.github/workflows/pr-ci.yml');
+    expect(prCi).toContain('pull_request:');
+    expect(prCi).not.toMatch(/^\s*push:\s*$/m);
+    expect(prCi).toContain('uses: ./.github/workflows/ci.yml');
+    expect(prCi).toContain('#### Verification & Budget (Ubuntu)');
+    expect(prCi).toContain('pull-requests: write');
+    expect(prCi).toContain('/issues/${env.PR_NUMBER}/comments');
 
     const ci = readRepoFile('.github/workflows/ci.yml');
-    expect(ci).toContain('pull_request:');
+    expect(ci).toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+    expect(ci).toContain('workflow_call:');
+    expect(ci).not.toContain('pull_request:');
+    expect(ci).not.toContain('pull-requests: write');
     expect(ci).toContain('ubuntu-latest');
     expect(ci).toContain('windows-latest');
     expect(ci).toContain('macos-latest');
@@ -158,8 +171,5 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(ci).toContain('bash scripts/verify.sh --invariants-only');
     expect(ci).toContain('bash scripts/measure.sh --check');
     expect(ci).toContain('Verification & Budget (Ubuntu)');
-    expect(ci).toContain('#### Verification & Budget (Ubuntu)');
-    expect(ci).toContain('pull-requests: write');
-    expect(ci).toContain('/issues/${env.PR_NUMBER}/comments');
   });
 });

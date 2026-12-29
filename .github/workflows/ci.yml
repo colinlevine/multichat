@@ -1,17 +1,62 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches:
       - main
+  workflow_call:
+    outputs:
+      ubuntu_tests:
+        description: Ubuntu vitest outcome
+        value: ${{ jobs.verify.outputs.tests }}
+      ubuntu_tests_summary:
+        description: Ubuntu vitest summary
+        value: ${{ jobs.verify.outputs.tests_summary }}
+      win_tests:
+        description: Windows vitest outcome
+        value: ${{ jobs.test-windows.outputs.tests }}
+      win_tests_summary:
+        description: Windows vitest summary
+        value: ${{ jobs.test-windows.outputs.tests_summary }}
+      mac_tests:
+        description: macOS vitest outcome
+        value: ${{ jobs.test-macos.outputs.tests }}
+      mac_tests_summary:
+        description: macOS vitest summary
+        value: ${{ jobs.test-macos.outputs.tests_summary }}
+      typecheck:
+        description: Typecheck outcome
+        value: ${{ jobs.verify.outputs.typecheck }}
+      lint:
+        description: Lint outcome
+        value: ${{ jobs.verify.outputs.lint }}
+      invariants:
+        description: Architectural invariants outcome
+        value: ${{ jobs.verify.outputs.invariants }}
+      measure:
+        description: Build and budget check outcome
+        value: ${{ jobs.verify.outputs.measure }}
+      build_s:
+        description: Clean build duration in seconds
+        value: ${{ jobs.verify.outputs.build_s }}
+      out_kb:
+        description: Compiled bundle size in KB
+        value: ${{ jobs.verify.outputs.out_kb }}
+      prod_deps:
+        description: Production dependency count
+        value: ${{ jobs.verify.outputs.prod_deps }}
+      glue_loc:
+        description: Main/preload glue LOC
+        value: ${{ jobs.verify.outputs.glue_loc }}
+      core_loc:
+        description: Core backend/shared LOC
+        value: ${{ jobs.verify.outputs.core_loc }}
+      glue_pct:
+        description: Glue-to-core percentage
+        value: ${{ jobs.verify.outputs.glue_pct }}
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   verify:
@@ -206,118 +251,3 @@ jobs:
           if [ "${{ steps.tests.outcome }}" != "success" ]; then
             exit 1
           fi
-
-  report:
-    name: Post PR CI Results
-    needs: [verify, test-windows, test-macos]
-    if: >-
-      always() &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Post CI results comment on PR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          UBUNTU_TESTS: ${{ needs.verify.outputs.tests }}
-          UBUNTU_TESTS_SUMMARY: ${{ needs.verify.outputs.tests_summary }}
-          WIN_TESTS: ${{ needs.test-windows.outputs.tests }}
-          WIN_TESTS_SUMMARY: ${{ needs.test-windows.outputs.tests_summary }}
-          MAC_TESTS: ${{ needs.test-macos.outputs.tests }}
-          MAC_TESTS_SUMMARY: ${{ needs.test-macos.outputs.tests_summary }}
-          TYPECHECK: ${{ needs.verify.outputs.typecheck }}
-          LINT: ${{ needs.verify.outputs.lint }}
-          INVARIANTS: ${{ needs.verify.outputs.invariants }}
-          MEASURE: ${{ needs.verify.outputs.measure }}
-          BUILD_S: ${{ needs.verify.outputs.build_s }}
-          OUT_KB: ${{ needs.verify.outputs.out_kb }}
-          PROD_DEPS: ${{ needs.verify.outputs.prod_deps }}
-          GLUE_LOC: ${{ needs.verify.outputs.glue_loc }}
-          CORE_LOC: ${{ needs.verify.outputs.core_loc }}
-          GLUE_PCT: ${{ needs.verify.outputs.glue_pct }}
-        run: |
-          node -e '
-            const env = process.env;
-
-            const badge = (outcome) => {
-              if (outcome === "success") return "✅ Pass";
-              if (outcome === "failure") return "❌ Fail";
-              return "⚪ Skipped";
-            };
-
-            const buildS = Number(env.BUILD_S);
-            const outKb = Number(env.OUT_KB);
-            const prodDeps = Number(env.PROD_DEPS);
-
-            const buildStatus =
-              env.BUILD_S && Number.isFinite(buildS)
-                ? buildS <= 15
-                  ? "✅ Pass"
-                  : "❌ Fail"
-                : badge(env.MEASURE);
-            const bundleStatus =
-              env.OUT_KB && Number.isFinite(outKb)
-                ? outKb <= 2048
-                  ? "✅ Pass"
-                  : "❌ Fail"
-                : badge(env.MEASURE);
-            const depsStatus =
-              env.PROD_DEPS && Number.isFinite(prodDeps)
-                ? prodDeps <= 8
-                  ? "✅ Pass"
-                  : "❌ Fail"
-                : badge(env.MEASURE);
-
-            const shortSha = (env.HEAD_SHA || "").slice(0, 7);
-            const shaLink = shortSha
-              ? ` ([\`${shortSha}\`](https://github.com/${env.REPO}/commit/${env.HEAD_SHA}))`
-              : "";
-
-            const body = [
-              `### Automated CI Results${shaLink}`,
-              "",
-              "#### Tests (`vitest`)",
-              "| Platform | Status | Result |",
-              "|---|---|---|",
-              `| Ubuntu | ${badge(env.UBUNTU_TESTS)} | ${env.UBUNTU_TESTS_SUMMARY || "unavailable"} |`,
-              `| Windows | ${badge(env.WIN_TESTS)} | ${env.WIN_TESTS_SUMMARY || "unavailable"} |`,
-              `| macOS | ${badge(env.MAC_TESTS)} | ${env.MAC_TESTS_SUMMARY || "unavailable"} |`,
-              "",
-              "#### Verification & Budget (Ubuntu)",
-              "| Check | Status | Details |",
-              "|---|---|---|",
-              `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK)} | Main, preload, and renderer strict checks |`,
-              `| Lint (\`eslint\`) | ${badge(env.LINT)} | 0 warnings allowed (\`--max-warnings=0\`) |`,
-              `| Production build (\`electron-vite\`) | ${buildStatus} | Built in \`${env.BUILD_S || "?"}s\` (budget: \`<= 15s\`) |`,
-              `| Security & architecture invariants | ${badge(env.INVARIANTS)} | Process isolation, CSP, loopback OBS, no renderer external APIs |`,
-              `| Compiled bundle size (\`out/\`) | ${bundleStatus} | \`${env.OUT_KB || "?"} KB\` of \`2048 KB\` budget |`,
-              `| Runtime dependencies | ${depsStatus} | \`${env.PROD_DEPS || "?"}\` of \`8\` max (\`package.json\` \`dependencies\`) |`,
-              `| Main/preload glue ratio | ℹ️ Info | \`${env.GLUE_PCT || "?"}\` (\`${env.GLUE_LOC || "?"}\` glue LOC / \`${env.CORE_LOC || "?"}\` core LOC) |`,
-            ].join("\n");
-
-            (async () => {
-              const apiUrl = `https://api.github.com/repos/${env.REPO}/issues/${env.PR_NUMBER}/comments`;
-              const res = await fetch(apiUrl, {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${env.GH_TOKEN}`,
-                  Accept: "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "Content-Type": "application/json",
-                  "User-Agent": "multichat-ci",
-                },
-                body: JSON.stringify({ body }),
-              });
-              if (!res.ok) {
-                throw new Error(`Failed to comment on PR #${env.PR_NUMBER}: ${res.status}`);
-              }
-            })().catch((err) => {
-              console.error(err);
-              process.exit(1);
-            });
-          '
