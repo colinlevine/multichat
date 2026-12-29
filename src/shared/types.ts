@@ -112,6 +112,8 @@ export interface AppearanceSettings {
   maxBufferMessages: number;
   showChatBadges: boolean;
   chatBadges: ChatBadgeVisibility;
+  animateEmotes: boolean;
+  hardwareAcceleration: boolean;
 }
 
 export interface AppSettings {

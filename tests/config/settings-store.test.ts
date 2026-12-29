@@ -122,6 +122,8 @@ describe('SettingsStore', () => {
         maxBufferMessages: 5000,
         showChatBadges: true,
         chatBadges: { twitch: true, youtube: false, x: true },
+        animateEmotes: true,
+        hardwareAcceleration: false,
       },
     });
   });
@@ -156,6 +158,8 @@ describe('SettingsStore', () => {
         maxBufferMessages: 1000,
         showChatBadges: true,
         chatBadges: { ...DEFAULT_CHAT_BADGES },
+        animateEmotes: true,
+        hardwareAcceleration: false,
       },
     };
 
@@ -203,6 +207,8 @@ describe('SettingsStore', () => {
         maxBufferMessages: 800,
         showChatBadges: true,
         chatBadges: { twitch: true, youtube: true, x: true },
+        animateEmotes: true,
+        hardwareAcceleration: false,
       },
     });
 
@@ -232,6 +238,8 @@ describe('SettingsStore', () => {
       maxBufferMessages: 800,
       showChatBadges: true,
       chatBadges: { twitch: true, youtube: true, x: true },
+      animateEmotes: true,
+      hardwareAcceleration: false,
     });
 
     const afterAppearancePatch = await store.update({
@@ -244,6 +252,8 @@ describe('SettingsStore', () => {
       maxBufferMessages: 800,
       showChatBadges: true,
       chatBadges: { twitch: true, youtube: true, x: false },
+      animateEmotes: true,
+      hardwareAcceleration: false,
     });
     expect(afterAppearancePatch.obsOverlay.showPlatformBadges).toBe(false);
 
@@ -356,6 +366,8 @@ describe('SettingsStore', () => {
         maxBufferMessages: 2000,
         showChatBadges: false,
         chatBadges: { twitch: false, youtube: false, x: false },
+        animateEmotes: false,
+        hardwareAcceleration: true,
       },
     });
 
