@@ -106,14 +106,14 @@ describe('cross-platform packaging assets and release workflow', () => {
     }
   });
 
-  it('defines a cross-platform GitHub Actions release workflow on Node 22', () => {
+  it('defines a cross-platform GitHub Actions release workflow on Node 24', () => {
     const workflowPath = resolve(REPO_ROOT, '.github/workflows/release.yml');
     expect(existsSync(workflowPath)).toBe(true);
 
     const workflow = readRepoFile('.github/workflows/release.yml');
     expect(workflow).toMatch(/tags:\s*\n\s*-\s*['"]?v\*['"]?/);
     expect(workflow).toContain('workflow_dispatch');
-    expect(workflow).toMatch(/node-version:\s*['"]?22['"]?/);
+    expect(workflow).toMatch(/node-version:\s*['"]?24['"]?/);
     expect(workflow).toContain('bash scripts/verify.sh');
     expect(workflow).toContain('npx electron-builder');
 
@@ -126,7 +126,10 @@ describe('cross-platform packaging assets and release workflow', () => {
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--arm64/);
     expect(workflow).toMatch(/--mac\s+dmg\s+zip\s+--x64/);
 
-    expect(workflow).toContain('actions/upload-artifact@v4');
+    expect(workflow).toContain('actions/checkout@v7');
+    expect(workflow).toContain('actions/setup-node@v7');
+    expect(workflow).toContain('actions/upload-artifact@v7');
+    expect(workflow).toContain('actions/download-artifact@v8');
     expect(workflow).toContain('--draft');
   });
 
