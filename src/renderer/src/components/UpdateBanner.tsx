@@ -29,7 +29,10 @@ export function UpdateBanner({ update, onOpenRelease, onDismiss }: UpdateBannerP
           aria-label="Dismiss update notification"
           title="Dismiss for this session"
         >
-          ×
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <rect x="7" y="1" width="2" height="14" rx="1" transform="rotate(45 8 8)" />
+            <rect x="7" y="1" width="2" height="14" rx="1" transform="rotate(-45 8 8)" />
+          </svg>
         </button>
       </div>
     </div>

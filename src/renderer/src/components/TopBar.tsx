@@ -91,7 +91,7 @@ export function TopBar({
       </div>
 
       <div className="topbar-actions">
-        <button type="button" className="topbar-btn" onClick={onOpenChannels}>
+        <button type="button" className="topbar-btn topbar-btn--channels" onClick={onOpenChannels}>
           Channels
         </button>
         <button
