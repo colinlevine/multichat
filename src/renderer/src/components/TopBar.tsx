@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   ALL_PLATFORMS,
   type PlatformConfig,
@@ -46,7 +47,7 @@ function formatCompactTarget(platform: PlatformId, target: string): string {
   return target;
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   platforms,
   statuses,
   visiblePlatforms,
@@ -119,4 +120,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

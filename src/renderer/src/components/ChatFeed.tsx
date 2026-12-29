@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ALL_PLATFORMS,
   type AppearanceSettings,
@@ -29,7 +29,9 @@ export function ChatFeed({
   appearance,
 }: ChatFeedProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const isPausedRef = useRef(false);
 
   const filteredMessages = useMemo(() => {
     const visible = messages.filter((entry) => visiblePlatforms[entry.message.platform]);
@@ -43,18 +45,40 @@ export function ChatFeed({
     (p) => configuredPlatforms[p].trim().length > 0 && visiblePlatforms[p],
   );
 
-  useEffect(() => {
+  const hasMessages = filteredMessages.length > 0;
+
+  useLayoutEffect(() => {
+    isPausedRef.current = isPaused;
     if (isPaused) return;
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
   }, [filteredMessages, isPaused, appearance.fontSize, appearance.compactMode]);
 
+  useEffect(() => {
+    if (!hasMessages || typeof ResizeObserver === 'undefined') return;
+    const listEl = listRef.current;
+    if (!listEl) return;
+
+    const observer = new ResizeObserver(() => {
+      if (isPausedRef.current) return;
+      const scrollEl = scrollRef.current;
+      if (!scrollEl) return;
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    });
+    observer.observe(listEl);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasMessages]);
+
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nextPaused = distanceFromBottom > BOTTOM_THRESHOLD_PX;
+    isPausedRef.current = nextPaused;
     if (nextPaused !== isPaused) {
       setIsPaused(nextPaused);
     }
@@ -62,6 +86,7 @@ export function ChatFeed({
 
   function handleJumpToBottom() {
     const el = scrollRef.current;
+    isPausedRef.current = false;
     setIsPaused(false);
     if (el) {
       el.scrollTop = el.scrollHeight;
@@ -89,16 +114,19 @@ export function ChatFeed({
               : 'All configured platforms are hidden. Click a platform pill above to show chat.'}
           </div>
         ) : (
-          filteredMessages.map(({ message: msg, isAlt }) => (
-            <MessageRow
-              key={msg.id}
-              message={msg}
-              isAlt={isAlt}
-              showTimestamps={appearance.showTimestamps}
-              compactMode={appearance.compactMode}
-              showBadges={appearance.showChatBadges && appearance.chatBadges[msg.platform]}
-            />
-          ))
+          <div ref={listRef} className="chat-feed-list">
+            {filteredMessages.map(({ message: msg, isAlt }) => (
+              <MessageRow
+                key={msg.id}
+                message={msg}
+                isAlt={isAlt}
+                showTimestamps={appearance.showTimestamps}
+                compactMode={appearance.compactMode}
+                showBadges={appearance.showChatBadges && appearance.chatBadges[msg.platform]}
+                animateEmotes={appearance.animateEmotes}
+              />
+            ))}
+          </div>
         )}
       </div>
 

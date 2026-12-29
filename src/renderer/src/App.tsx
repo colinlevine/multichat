@@ -231,6 +231,18 @@ export function App() {
     setUpdateDismissed(true);
   }, []);
 
+  const handleOpenChannels = useCallback(() => {
+    setSettingsModal({ open: true, tab: 'channels' });
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setSettingsModal({ open: true, tab: 'appearance' });
+  }, []);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsModal((prev) => ({ ...prev, open: false }));
+  }, []);
+
   if (loadError) {
     return (
       <main className="app-state-screen">
@@ -278,8 +290,8 @@ export function App() {
         statuses={statuses}
         visiblePlatforms={visiblePlatforms}
         onTogglePlatform={handleTogglePlatform}
-        onOpenChannels={() => setSettingsModal({ open: true, tab: 'channels' })}
-        onOpenSettings={() => setSettingsModal({ open: true, tab: 'appearance' })}
+        onOpenChannels={handleOpenChannels}
+        onOpenSettings={handleOpenSettings}
       />
 
       {updateBanner}
@@ -296,7 +308,7 @@ export function App() {
         initialTab={settingsModal.tab}
         settings={settings}
         obsStatus={obsStatus}
-        onClose={() => setSettingsModal((prev) => ({ ...prev, open: false }))}
+        onClose={handleCloseSettings}
         onSavePlatforms={handleUpdatePlatforms}
         onUpdateObs={handleUpdateObs}
         onUpdateAppearance={handleUpdateAppearance}
