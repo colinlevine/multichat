@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify & Budget (Ubuntu)
+    name: Verification & Budget (Ubuntu)
     runs-on: ubuntu-latest
     outputs:
       typecheck: ${{ steps.typecheck.outcome }}
@@ -208,7 +208,7 @@ jobs:
           fi
 
   report:
-    name: Update PR Results
+    name: Post PR CI Results
     needs: [verify, test-windows, test-macos]
     if: >-
       always() &&
@@ -218,11 +218,12 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - name: Append or update CI results in PR description
+      - name: Post CI results comment on PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           UBUNTU_TESTS: ${{ needs.verify.outputs.tests }}
           UBUNTU_TESTS_SUMMARY: ${{ needs.verify.outputs.tests_summary }}
           WIN_TESTS: ${{ needs.test-windows.outputs.tests }}
@@ -241,8 +242,6 @@ jobs:
           GLUE_PCT: ${{ needs.verify.outputs.glue_pct }}
         run: |
           node -e '
-            const START = "<!-- ci-results:start -->";
-            const END = "<!-- ci-results:end -->";
             const env = process.env;
 
             const badge = (outcome) => {
@@ -274,10 +273,13 @@ jobs:
                   : "❌ Fail"
                 : badge(env.MEASURE);
 
-            const block = [
-              START,
-              "---",
-              "### Automated CI Results",
+            const shortSha = (env.HEAD_SHA || "").slice(0, 7);
+            const shaLink = shortSha
+              ? ` ([\`${shortSha}\`](https://github.com/${env.REPO}/commit/${env.HEAD_SHA}))`
+              : "";
+
+            const body = [
+              `### Automated CI Results${shaLink}`,
               "",
               "#### Tests (`vitest`)",
               "| Platform | Status | Result |",
@@ -286,7 +288,7 @@ jobs:
               `| Windows | ${badge(env.WIN_TESTS)} | ${env.WIN_TESTS_SUMMARY || "unavailable"} |`,
               `| macOS | ${badge(env.MAC_TESTS)} | ${env.MAC_TESTS_SUMMARY || "unavailable"} |`,
               "",
-              "#### Verify & Build Health (Ubuntu)",
+              "#### Additional verification (Ubuntu)",
               "| Check | Status | Details |",
               "|---|---|---|",
               `| Typecheck (\`tsc\`) | ${badge(env.TYPECHECK)} | Main, preload, and renderer strict checks |`,
@@ -296,45 +298,23 @@ jobs:
               `| Compiled bundle size (\`out/\`) | ${bundleStatus} | \`${env.OUT_KB || "?"} KB\` of \`2048 KB\` budget |`,
               `| Runtime dependencies | ${depsStatus} | \`${env.PROD_DEPS || "?"}\` of \`8\` max (\`package.json\` \`dependencies\`) |`,
               `| Main/preload glue ratio | ℹ️ Info | \`${env.GLUE_PCT || "?"}\` (\`${env.GLUE_LOC || "?"}\` glue LOC / \`${env.CORE_LOC || "?"}\` core LOC) |`,
-              END,
             ].join("\n");
 
             (async () => {
-              const apiUrl = `https://api.github.com/repos/${env.REPO}/pulls/${env.PR_NUMBER}`;
-              const headers = {
-                Authorization: `Bearer ${env.GH_TOKEN}`,
-                Accept: "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "multichat-ci",
-              };
-
-              const getRes = await fetch(apiUrl, { headers });
-              if (!getRes.ok) {
-                throw new Error(`Failed to fetch PR #${env.PR_NUMBER}: ${getRes.status}`);
-              }
-              const pr = await getRes.json();
-              const existingBody = typeof pr.body === "string" ? pr.body : "";
-
-              const startIdx = existingBody.indexOf(START);
-              const endIdx = existingBody.indexOf(END);
-              let nextBody;
-              if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-                const before = existingBody.slice(0, startIdx).trimEnd();
-                const after = existingBody.slice(endIdx + END.length).trimStart();
-                nextBody = [before, block, after].filter(Boolean).join("\n\n");
-              } else {
-                nextBody = existingBody.trimEnd()
-                  ? `${existingBody.trimEnd()}\n\n${block}`
-                  : block;
-              }
-
-              const patchRes = await fetch(apiUrl, {
-                method: "PATCH",
-                headers: { ...headers, "Content-Type": "application/json" },
-                body: JSON.stringify({ body: nextBody }),
+              const apiUrl = `https://api.github.com/repos/${env.REPO}/issues/${env.PR_NUMBER}/comments`;
+              const res = await fetch(apiUrl, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${env.GH_TOKEN}`,
+                  Accept: "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "Content-Type": "application/json",
+                  "User-Agent": "multichat-ci",
+                },
+                body: JSON.stringify({ body }),
               });
-              if (!patchRes.ok) {
-                throw new Error(`Failed to update PR #${env.PR_NUMBER}: ${patchRes.status}`);
+              if (!res.ok) {
+                throw new Error(`Failed to comment on PR #${env.PR_NUMBER}: ${res.status}`);
               }
             })().catch((err) => {
               console.error(err);
