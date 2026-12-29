@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type {
@@ -48,6 +49,21 @@ function mergeDefined<T extends object>(base: T, patch?: Partial<T>): T {
   return merged;
 }
 
+function parseSettingsJson(raw: string): AppSettings {
+  const parsed: unknown = JSON.parse(raw);
+  return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? sanitizeSettings(parsed)
+    : sanitizeSettings(DEFAULT_SETTINGS);
+}
+
+export function readSettingsSync(filePath: string): AppSettings {
+  try {
+    return parseSettingsJson(readFileSync(filePath, 'utf8'));
+  } catch {
+    return sanitizeSettings(DEFAULT_SETTINGS);
+  }
+}
+
 export class SettingsStore {
   readonly filePath: string;
   private current: AppSettings = sanitizeSettings(DEFAULT_SETTINGS);
@@ -65,12 +81,7 @@ export class SettingsStore {
     return this.enqueue(async () => {
       try {
         const raw = await readFile(this.filePath, 'utf8');
-        const parsed: unknown = JSON.parse(raw);
-        const sanitized =
-          parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-            ? sanitizeSettings(parsed)
-            : sanitizeSettings(DEFAULT_SETTINGS);
-        this.current = sanitized;
+        this.current = parseSettingsJson(raw);
       } catch {
         this.current = sanitizeSettings(DEFAULT_SETTINGS);
       }

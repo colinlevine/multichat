@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SettingsStore } from '../../src/main/config';
+import { readSettingsSync, SettingsStore } from '../../src/main/config';
 import type { AppSettings } from '../../src/shared/types';
 import { CURRENT_SCHEMA_VERSION, DEFAULT_CHAT_BADGES, DEFAULT_SETTINGS } from '../../src/shared/validation';
 
@@ -377,5 +377,77 @@ describe('SettingsStore', () => {
 
     const reloaded = await new SettingsStore({ filePath }).load();
     expect(reloaded).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('readSettingsSync', () => {
+  let workDir: string;
+
+  beforeEach(async () => {
+    await mkdir(TEST_TMP_ROOT, { recursive: true });
+    workDir = await mkdtemp(join(TEST_TMP_ROOT, 'sync-'));
+  });
+
+  afterEach(async () => {
+    await rm(workDir, { recursive: true, force: true });
+  });
+
+  it('returns DEFAULT_SETTINGS when the settings file is missing', () => {
+    const filePath = join(workDir, 'missing', 'settings.json');
+    expect(readSettingsSync(filePath)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('returns DEFAULT_SETTINGS for corrupt, truncated, or non-object JSON', async () => {
+    const filePath = join(workDir, 'settings.json');
+
+    await writeFile(filePath, '{ "appearance": { ', 'utf8');
+    expect(readSettingsSync(filePath)).toEqual(DEFAULT_SETTINGS);
+
+    await writeFile(filePath, 'not valid json', 'utf8');
+    expect(readSettingsSync(filePath)).toEqual(DEFAULT_SETTINGS);
+
+    await writeFile(filePath, '["array", "not", "object"]', 'utf8');
+    expect(readSettingsSync(filePath)).toEqual(DEFAULT_SETTINGS);
+
+    await writeFile(filePath, 'null', 'utf8');
+    expect(readSettingsSync(filePath)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('reads and sanitizes valid settings including hardwareAcceleration and animateEmotes', async () => {
+    const filePath = join(workDir, 'settings.json');
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        platforms: {
+          twitch: '  #Shroud  ',
+          youtube: 'NASA',
+          x: '@jack',
+        },
+        appearance: {
+          fontSize: 4,
+          animateEmotes: false,
+          hardwareAcceleration: true,
+        },
+      }),
+      'utf8',
+    );
+
+    const loaded = readSettingsSync(filePath);
+    expect(loaded).toEqual({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      platforms: {
+        twitch: 'shroud',
+        youtube: '@NASA',
+        x: 'jack',
+      },
+      obsOverlay: DEFAULT_SETTINGS.obsOverlay,
+      appearance: {
+        ...DEFAULT_SETTINGS.appearance,
+        fontSize: 8,
+        animateEmotes: false,
+        hardwareAcceleration: true,
+      },
+    });
   });
 });

@@ -14,5 +14,13 @@ describe('main window and dark-surface invariants', () => {
     expect(mainSource).toContain('contextIsolation: true');
     expect(mainSource).toContain('nodeIntegration: false');
     expect(mainSource).toContain('sandbox: true');
+
+    const readyIndex = mainSource.indexOf('app.whenReady()');
+    const graphicsIndex = mainSource.indexOf('configureGraphics(');
+    const readSyncIndex = mainSource.indexOf('readSettingsSync(');
+    expect(readSyncIndex).toBeGreaterThan(-1);
+    expect(graphicsIndex).toBeGreaterThan(-1);
+    expect(readyIndex).toBeGreaterThan(graphicsIndex);
+    expect(graphicsIndex).toBeGreaterThan(readSyncIndex);
   });
 });
