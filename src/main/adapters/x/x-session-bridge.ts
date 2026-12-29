@@ -111,6 +111,8 @@ export class ElectronXSessionBridge implements XSessionBridge {
     const ses = runtime.session.fromPartition(this.partition);
     const win = new runtime.BrowserWindow({
       show: false,
+      backgroundColor: '#111114',
+      paintWhenInitiallyHidden: false,
       width: 1280,
       height: 800,
       webPreferences: {

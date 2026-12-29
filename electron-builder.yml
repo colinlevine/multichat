@@ -14,14 +14,13 @@ win:
     - target: nsis
       arch:
         - x64
-    - target: portable
+    - target: zip
       arch:
         - x64
   icon: build/icon.png
+  artifactName: multichat-windows-${arch}.${ext}
 nsis:
   artifactName: multichat-windows-${arch}-setup.${ext}
-portable:
-  artifactName: multichat-windows-${arch}-portable.${ext}
 mac:
   category: public.app-category.social-networking
   hardenedRuntime: true

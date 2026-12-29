@@ -16,6 +16,7 @@ export function BadgeIcon({ badge }: BadgeIconProps) {
         src={badge.iconUrl}
         alt={badge.label}
         title={badge.label}
+        decoding="async"
       />
     );
   }

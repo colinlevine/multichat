@@ -184,6 +184,7 @@ function createMockMultichat(
 afterEach(() => {
   cleanup();
   document.documentElement.style.removeProperty('--app-font-size');
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -992,5 +993,292 @@ describe('multichat renderer UI', () => {
     expect(container.querySelector('[data-message-id="msg-1"]')).toHaveClass('chat-row--alt');
     expect(container.querySelector('[data-message-id="msg-2"]')).not.toHaveClass('chat-row--alt');
     expect(container.querySelector('[data-message-id="msg-50"]')).not.toHaveClass('chat-row--alt');
+  });
+
+  it('renders animated emotes and badge images with decoding="async" and intrinsic emote dimensions', async () => {
+    createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          animateEmotes: true,
+        },
+      },
+      messages: [
+        {
+          id: 'anim-1',
+          platform: 'twitch',
+          authorName: 'alice',
+          authorDisplayName: 'Alice',
+          badges: [
+            {
+              id: 'subscriber',
+              version: '12',
+              label: '1-Year Subscriber',
+              iconUrl: 'https://static-cdn.jtvnw.net/badges/v1/sub-1yr/2',
+            },
+          ],
+          rawText: 'PogChamp KEKW cvHazmat',
+          timestamp: Date.now(),
+          segments: [
+            {
+              type: 'emote',
+              emote: {
+                id: 'tw-emote-1',
+                name: 'PogChamp',
+                url: 'https://static-cdn.jtvnw.net/emoticons/v2/emotesv2_abc123/default/dark/2.0',
+                provider: 'twitch',
+                width: 56,
+                height: 56,
+              },
+            },
+            { type: 'text', text: ' ' },
+            {
+              type: 'emote',
+              emote: {
+                id: '7tv-base',
+                name: 'KEKW',
+                url: 'https://cdn.example.test/7tv/kekw-anim.webp',
+                provider: '7tv',
+                width: 64,
+                height: 48,
+              },
+            },
+            {
+              type: 'emote',
+              emote: {
+                id: '7tv-zw',
+                name: 'cvHazmat',
+                url: 'https://cdn.example.test/7tv/hazmat-anim.webp',
+                provider: '7tv',
+                zeroWidth: true,
+                width: 56,
+                height: 56,
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    render(<App />);
+    await screen.findByText('Alice');
+
+    const badgeImg = screen.getByAltText('1-Year Subscriber');
+    expect(badgeImg.tagName.toLowerCase()).toBe('img');
+    expect(badgeImg).toHaveAttribute('decoding', 'async');
+
+    const pogImg = screen.getByAltText('PogChamp');
+    expect(pogImg.tagName.toLowerCase()).toBe('img');
+    expect(pogImg).toHaveAttribute(
+      'src',
+      'https://static-cdn.jtvnw.net/emoticons/v2/emotesv2_abc123/default/dark/2.0',
+    );
+    expect(pogImg).toHaveAttribute('decoding', 'async');
+    expect(pogImg).toHaveAttribute('width', '56');
+    expect(pogImg).toHaveAttribute('height', '56');
+    expect(pogImg).not.toHaveAttribute('data-static-emote');
+
+    const kekwImg = screen.getByAltText('KEKW');
+    expect(kekwImg.tagName.toLowerCase()).toBe('img');
+    expect(kekwImg).toHaveAttribute('decoding', 'async');
+    expect(kekwImg).toHaveAttribute('width', '64');
+    expect(kekwImg).toHaveAttribute('height', '48');
+
+    const zwImg = screen.getByAltText('cvHazmat');
+    expect(zwImg.tagName.toLowerCase()).toBe('img');
+    expect(zwImg).toHaveAttribute('decoding', 'async');
+    expect(zwImg).toHaveAttribute('width', '56');
+    expect(zwImg).toHaveAttribute('height', '56');
+  });
+
+  it('renders static emotes by rewriting Twitch /default/ URLs to /static/ and drawing 7TV/BTTV emotes on canvas', async () => {
+    createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          animateEmotes: false,
+        },
+      },
+      messages: [
+        {
+          id: 'static-1',
+          platform: 'twitch',
+          authorName: 'alice',
+          authorDisplayName: 'Alice',
+          badges: [],
+          rawText: 'PogChamp KEKW cvHazmat CatJAM',
+          timestamp: Date.now(),
+          segments: [
+            {
+              type: 'emote',
+              emote: {
+                id: 'tw-emote-2',
+                name: 'PogChamp',
+                url: 'https://static-cdn.jtvnw.net/emoticons/v2/emotesv2_xyz789/default/dark/2.0',
+                provider: 'twitch',
+                width: 56,
+                height: 56,
+              },
+            },
+            { type: 'text', text: ' ' },
+            {
+              type: 'emote',
+              emote: {
+                id: '7tv-base-2',
+                name: 'KEKW',
+                url: 'https://cdn.example.test/7tv/kekw-static.webp',
+                provider: '7tv',
+                width: 64,
+                height: 48,
+              },
+            },
+            { type: 'text', text: ' ' },
+            {
+              type: 'emote',
+              emote: {
+                id: '7tv-zw-2',
+                name: 'cvHazmat',
+                url: 'https://cdn.example.test/7tv/hazmat-static.webp',
+                provider: '7tv',
+                zeroWidth: true,
+                width: 56,
+                height: 56,
+              },
+            },
+            { type: 'text', text: ' ' },
+            {
+              type: 'emote',
+              emote: {
+                id: 'bttv-static-1',
+                name: 'CatJAM',
+                url: 'https://cdn.example.test/bttv/catjam-static.gif',
+                provider: 'bttv',
+                width: 56,
+                height: 56,
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    render(<App />);
+    await screen.findByText('Alice');
+
+    // Twitch /default/ URL is rewritten to /static/ <img>
+    const twitchImg = screen.getByAltText('PogChamp');
+    expect(twitchImg.tagName.toLowerCase()).toBe('img');
+    expect(twitchImg).toHaveAttribute(
+      'src',
+      'https://static-cdn.jtvnw.net/emoticons/v2/emotesv2_xyz789/static/dark/2.0',
+    );
+    expect(twitchImg).toHaveAttribute('decoding', 'async');
+    expect(twitchImg).toHaveAttribute('data-static-emote', 'true');
+    expect(twitchImg).toHaveAttribute('width', '56');
+    expect(twitchImg).toHaveAttribute('height', '56');
+
+    // 7TV base emote and zero-width overlay render as static <canvas role="img">
+    const kekwCanvas = screen.getByRole('img', { name: 'KEKW' });
+    expect(kekwCanvas.tagName.toLowerCase()).toBe('canvas');
+    expect(kekwCanvas).toHaveClass('emote-img', 'emote-base');
+    expect(kekwCanvas).toHaveAttribute('data-static-emote', 'true');
+    expect(kekwCanvas).toHaveAttribute('data-emote-src', 'https://cdn.example.test/7tv/kekw-static.webp');
+    expect(kekwCanvas).toHaveAttribute('width', '64');
+    expect(kekwCanvas).toHaveAttribute('height', '48');
+
+    const zwCanvas = screen.getByRole('img', { name: 'cvHazmat' });
+    expect(zwCanvas.tagName.toLowerCase()).toBe('canvas');
+    expect(zwCanvas).toHaveClass('emote-zw');
+    expect(zwCanvas).toHaveAttribute('data-static-emote', 'true');
+    expect(zwCanvas).toHaveAttribute('data-emote-src', 'https://cdn.example.test/7tv/hazmat-static.webp');
+    expect(zwCanvas.parentElement).toHaveClass('emote-stack');
+    expect(zwCanvas.parentElement).toBe(kekwCanvas.parentElement);
+
+    // BTTV emote renders as static <canvas role="img">
+    const catjamCanvas = screen.getByRole('img', { name: 'CatJAM' });
+    expect(catjamCanvas.tagName.toLowerCase()).toBe('canvas');
+    expect(catjamCanvas).toHaveClass('emote-img');
+    expect(catjamCanvas).toHaveAttribute('data-static-emote', 'true');
+    expect(catjamCanvas).toHaveAttribute('data-emote-src', 'https://cdn.example.test/bttv/catjam-static.gif');
+  });
+
+  it('uses ResizeObserver to re-pin scroll to bottom when unpaused and skips snapping when paused', async () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const observeSpy = vi.fn();
+    const disconnectSpy = vi.fn();
+
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe = observeSpy;
+      unobserve = vi.fn();
+      disconnect = disconnectSpy;
+    }
+
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    createMockMultichat({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+      },
+      messages: [
+        {
+          id: 'ro-1',
+          platform: 'twitch',
+          authorName: 'alice',
+          authorDisplayName: 'Alice',
+          badges: [],
+          rawText: 'hello resize',
+          timestamp: Date.now(),
+          segments: [{ type: 'text', text: 'hello resize' }],
+        },
+      ],
+    });
+
+    const { container, unmount } = render(<App />);
+    await screen.findByText('hello resize');
+
+    const feedList = container.querySelector('.chat-feed-list');
+    expect(feedList).not.toBeNull();
+    expect(observeSpy).toHaveBeenCalledWith(feedList);
+    expect(resizeCallback).not.toBeNull();
+
+    const logEl = screen.getByRole('log');
+    let currentScrollHeight = 800;
+    Object.defineProperty(logEl, 'scrollHeight', {
+      get: () => currentScrollHeight,
+      configurable: true,
+    });
+    Object.defineProperty(logEl, 'clientHeight', { value: 300, configurable: true });
+    Object.defineProperty(logEl, 'scrollTop', { value: 450, writable: true, configurable: true });
+
+    // Unpaused resize (e.g. async image load growing content) re-pins to bottom
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+    expect(logEl.scrollTop).toBe(800);
+
+    // User scrolls up to pause auto-scroll
+    logEl.scrollTop = 100;
+    fireEvent.scroll(logEl);
+    expect(
+      screen.getByRole('button', { name: /scroll paused — jump to bottom/i }),
+    ).toBeInTheDocument();
+
+    // Subsequent resize while paused must NOT snap scroll back to bottom
+    currentScrollHeight = 1200;
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+    expect(logEl.scrollTop).toBe(100);
+
+    unmount();
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
   });
 });

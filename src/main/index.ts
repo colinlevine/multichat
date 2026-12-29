@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, shell } from 'electron';
 import { IPC_CHANNELS, type PlatformConfig } from '../shared/types';
 import { ChatHub } from './chat';
-import type { SettingsPatch } from './config';
+import { readSettingsSync, type SettingsPatch } from './config';
+import { configureGraphics } from './graphics';
 import { isAllowedReleaseUrl, UpdateChecker } from './updates';
 
 let mainWindow: BrowserWindow | null = null;
@@ -11,9 +12,11 @@ let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
-// Force standard sRGB output across all platforms to avoid OS/HDR color-profile
-// remapping flicker and color shifts on dark backgrounds while keeping GPU accel on.
-app.commandLine.appendSwitch('force-color-profile', 'srgb');
+const settingsFilePath = join(app.getPath('userData'), 'settings.json');
+const startupSettings = readSettingsSync(settingsFilePath);
+configureGraphics(app, {
+  hardwareAcceleration: startupSettings.appearance.hardwareAcceleration,
+});
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -148,7 +151,7 @@ function registerIpcHandlers(hub: ChatHub, checker: UpdateChecker): void {
 app.whenReady().then(async () => {
   configureApplicationMenu();
   chatHub = new ChatHub({
-    settingsFilePath: join(app.getPath('userData'), 'settings.json'),
+    settingsFilePath,
   });
   updateChecker = new UpdateChecker({
     currentVersion: app.getVersion(),

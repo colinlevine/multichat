@@ -36,6 +36,8 @@ export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
   maxBufferMessages: 500,
   showChatBadges: true,
   chatBadges: { ...DEFAULT_CHAT_BADGES },
+  animateEmotes: true,
+  hardwareAcceleration: true,
 };
 
 export const DEFAULT_PLATFORMS: PlatformConfig = {
@@ -224,6 +226,11 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       ),
       showChatBadges: asBool(rawApp.showChatBadges, DEFAULT_APPEARANCE_SETTINGS.showChatBadges),
       chatBadges: sanitizeChatBadges(rawApp.chatBadges),
+      animateEmotes: asBool(rawApp.animateEmotes, DEFAULT_APPEARANCE_SETTINGS.animateEmotes),
+      hardwareAcceleration: asBool(
+        rawApp.hardwareAcceleration,
+        DEFAULT_APPEARANCE_SETTINGS.hardwareAcceleration,
+      ),
     },
   };
 }

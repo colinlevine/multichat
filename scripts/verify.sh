@@ -57,5 +57,6 @@ fi
 
 grep -q "contextIsolation: true" src/main/index.ts
 grep -q "nodeIntegration: false" src/main/index.ts
+grep -q "configureGraphics(" src/main/index.ts
 
 echo "All verification checks passed."

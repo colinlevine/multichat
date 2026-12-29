@@ -13,8 +13,8 @@ Minimal, Chatterino-inspired cross-platform desktop app that merges real-time re
 
 Download the latest build from [GitHub Releases](https://github.com/colinlevine/multichat/releases):
 
-- **Windows (`x64`):** [Download installer (.exe)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64-setup.exe) · [Download portable (.exe)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64-portable.exe)
-  Run the installer (or run the portable `.exe` with no installation required). *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
+- **Windows (`x64`):** [Download installer (.exe)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64-setup.exe) · [Download zip archive (.zip)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-windows-x64.zip)
+  Run the installer, or extract the `.zip` archive once and launch `multichat.exe`. *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
 - **macOS:** [Download Apple Silicon (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-arm64.dmg) · [Download Intel (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-x64.dmg)
   Open the `.dmg` and drag **multichat** into **Applications**. *(On unsigned builds, right-click the app → **Open** the first time, or allow it under **System Settings → Privacy & Security**.)*
 - **Linux (`x64`):**
@@ -59,7 +59,7 @@ npm run package:linux
 
 ## Cross-platform releases
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs `bash scripts/verify.sh` and packages native builds across **Linux** (`AppImage`, `deb`), **Windows** (`nsis`, `portable`), and **macOS** (`dmg`, `zip` for `arm64` and `x64`) on `v*` tags or manual `workflow_dispatch`. Code signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) are optional; unsigned builds work out of the box.
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs `bash scripts/verify.sh` and packages native builds across **Linux** (`AppImage`, `deb`), **Windows** (`nsis`, `zip`), and **macOS** (`dmg`, `zip` for `arm64` and `x64`) on `v*` tags or manual `workflow_dispatch`. Code signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) are optional; unsigned builds work out of the box.
 
 ## Current scope
 

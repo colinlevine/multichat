@@ -121,6 +121,8 @@ function SettingsModalBody({
   const [appFontSize, setAppFontSize] = useState(String(settings.appearance.fontSize));
   const [appBufferSize, setAppBufferSize] = useState(String(settings.appearance.maxBufferMessages));
   const [appSaved, setAppSaved] = useState(false);
+  const [experimentalOpen, setExperimentalOpen] = useState(false);
+  const [initialHardwareAcceleration] = useState(() => settings.appearance.hardwareAcceleration);
 
   useEffect(() => {
     return () => {
@@ -549,6 +551,15 @@ function SettingsModalBody({
                 <span>Compact Mode</span>
               </label>
 
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={settings.appearance.animateEmotes}
+                  onChange={(e) => void onUpdateAppearance({ animateEmotes: e.target.checked })}
+                />
+                <span>Animate Emotes</span>
+              </label>
+
               <ChatBadgeToggles
                 showChatBadges={settings.appearance.showChatBadges}
                 chatBadges={settings.appearance.chatBadges}
@@ -561,6 +572,54 @@ function SettingsModalBody({
                 <button type="submit" className="btn btn--primary">
                   Apply appearance
                 </button>
+              </div>
+
+              <div className="settings-divider" />
+
+              <div className="settings-dropdown">
+                <button
+                  type="button"
+                  className="settings-dropdown-trigger"
+                  aria-expanded={experimentalOpen}
+                  aria-controls="settings-experimental-panel"
+                  onClick={() => setExperimentalOpen((prev) => !prev)}
+                >
+                  <span>Experimental</span>
+                  <span
+                    className={
+                      experimentalOpen
+                        ? 'settings-dropdown-chevron settings-dropdown-chevron--open'
+                        : 'settings-dropdown-chevron'
+                    }
+                    aria-hidden="true"
+                  >
+                    ▸
+                  </span>
+                </button>
+
+                {experimentalOpen ? (
+                  <div id="settings-experimental-panel" className="settings-dropdown-panel">
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={settings.appearance.hardwareAcceleration}
+                        onChange={(e) =>
+                          void onUpdateAppearance({ hardwareAcceleration: e.target.checked })
+                        }
+                      />
+                      <span>Enable Hardware Acceleration</span>
+                    </label>
+                    <p className="settings-warning-note">
+                      Uncheck to use software rendering if you notice subtle background flickers.
+                      Takes effect after restarting multichat.
+                    </p>
+                    {settings.appearance.hardwareAcceleration !== initialHardwareAcceleration ? (
+                      <p className="settings-restart-note" role="status">
+                        Restart multichat to apply the hardware acceleration change.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </form>
           ) : null}

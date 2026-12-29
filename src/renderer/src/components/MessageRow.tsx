@@ -1,6 +1,7 @@
 import { memo, type CSSProperties } from 'react';
 import type { ChatMessage, Emote, MessageSegment } from '../../../shared/types';
 import { BadgeIcon } from './BadgeIcon';
+import { EmoteImage } from './EmoteImage';
 import { PLATFORM_LABELS, PlatformIcon } from './PlatformIcon';
 
 const FALLBACK_AUTHOR_COLORS = [
@@ -92,6 +93,7 @@ interface MessageRowProps {
   showTimestamps: boolean;
   compactMode: boolean;
   showBadges: boolean;
+  animateEmotes: boolean;
 }
 
 export const MessageRow = memo(function MessageRow({
@@ -100,6 +102,7 @@ export const MessageRow = memo(function MessageRow({
   showTimestamps,
   compactMode,
   showBadges,
+  animateEmotes,
 }: MessageRowProps) {
   const tokens = groupSegments(message.segments);
   const authorLabel = message.authorDisplayName || message.authorName;
@@ -161,30 +164,27 @@ export const MessageRow = memo(function MessageRow({
           }
           if (token.kind === 'emote') {
             return (
-              <img
+              <EmoteImage
                 key={`${token.emote.id}-${idx}`}
+                emote={token.emote}
                 className="emote-img"
-                src={token.emote.url}
-                alt={token.emote.name}
-                title={`${token.emote.name} (${token.emote.provider})`}
+                animate={animateEmotes}
               />
             );
           }
           return (
             <span key={`${token.base.id}-${idx}`} className="emote-stack">
-              <img
+              <EmoteImage
+                emote={token.base}
                 className="emote-img emote-base"
-                src={token.base.url}
-                alt={token.base.name}
-                title={`${token.base.name} (${token.base.provider})`}
+                animate={animateEmotes}
               />
               {token.overlays.map((zw, zIdx) => (
-                <img
+                <EmoteImage
                   key={`${zw.id}-${zIdx}`}
+                  emote={zw}
                   className="emote-zw"
-                  src={zw.url}
-                  alt={zw.name}
-                  title={`${zw.name} (${zw.provider})`}
+                  animate={animateEmotes}
                 />
               ))}
             </span>

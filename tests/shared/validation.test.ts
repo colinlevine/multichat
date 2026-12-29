@@ -80,7 +80,34 @@ describe('shared validation & normalization', () => {
     expect(clean.appearance.maxBufferMessages).toBe(5000);
     expect(clean.appearance.showChatBadges).toBe(true);
     expect(clean.appearance.chatBadges).toEqual({ twitch: true, youtube: true, x: false });
+    expect(clean.appearance.animateEmotes).toBe(true);
+    expect(clean.appearance.hardwareAcceleration).toBe(true);
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('sanitizes animateEmotes and hardwareAcceleration booleans with safe defaults', () => {
+    expect(DEFAULT_SETTINGS.appearance.animateEmotes).toBe(true);
+    expect(DEFAULT_SETTINGS.appearance.hardwareAcceleration).toBe(true);
+
+    const toggled = sanitizeSettings({
+      schemaVersion: 3,
+      appearance: {
+        animateEmotes: false,
+        hardwareAcceleration: false,
+      },
+    });
+    expect(toggled.appearance.animateEmotes).toBe(false);
+    expect(toggled.appearance.hardwareAcceleration).toBe(false);
+
+    const malformed = sanitizeSettings({
+      schemaVersion: 3,
+      appearance: {
+        animateEmotes: 'no',
+        hardwareAcceleration: 0,
+      },
+    });
+    expect(malformed.appearance.animateEmotes).toBe(true);
+    expect(malformed.appearance.hardwareAcceleration).toBe(true);
   });
 
   it('migrates untouched v1 (13) and v2 (20) default desktop font sizes to 14 while keeping OBS default 16 and custom values', () => {
