@@ -100,8 +100,8 @@ describe('SettingsModal Appearance tab', () => {
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     const hwCheckbox = screen.getByLabelText('Enable Hardware Acceleration');
-    expect(hwCheckbox).not.toBeChecked();
-    expect(screen.getByText(/May cause subtle background flickers/i)).toBeInTheDocument();
+    expect(hwCheckbox).toBeChecked();
+    expect(screen.getByText(/subtle background flickers/i)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe('SettingsModal Appearance tab', () => {
       <SettingsModal
         isOpen
         initialTab="appearance"
-        settings={createSettings({ hardwareAcceleration: false })}
+        settings={createSettings({ hardwareAcceleration: true })}
         obsStatus={DEFAULT_OBS_STATUS}
         onClose={onClose}
         onSavePlatforms={onSavePlatforms}
@@ -132,13 +132,13 @@ describe('SettingsModal Appearance tab', () => {
     fireEvent.click(hwCheckbox);
 
     expect(onUpdateAppearance).toHaveBeenCalledTimes(1);
-    expect(onUpdateAppearance).toHaveBeenCalledWith({ hardwareAcceleration: true });
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ hardwareAcceleration: false });
 
     rerender(
       <SettingsModal
         isOpen
         initialTab="appearance"
-        settings={createSettings({ hardwareAcceleration: true })}
+        settings={createSettings({ hardwareAcceleration: false })}
         obsStatus={DEFAULT_OBS_STATUS}
         onClose={onClose}
         onSavePlatforms={onSavePlatforms}
@@ -148,7 +148,7 @@ describe('SettingsModal Appearance tab', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Enable Hardware Acceleration')).toBeChecked();
+    expect(screen.getByLabelText('Enable Hardware Acceleration')).not.toBeChecked();
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent(
       'Restart multichat to apply the hardware acceleration change.',
@@ -158,7 +158,7 @@ describe('SettingsModal Appearance tab', () => {
       <SettingsModal
         isOpen
         initialTab="appearance"
-        settings={createSettings({ hardwareAcceleration: false })}
+        settings={createSettings({ hardwareAcceleration: true })}
         obsStatus={DEFAULT_OBS_STATUS}
         onClose={onClose}
         onSavePlatforms={onSavePlatforms}

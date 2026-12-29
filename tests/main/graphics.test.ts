@@ -12,34 +12,8 @@ function createMockApp() {
 }
 
 describe('configureGraphics', () => {
-  it('disables hardware acceleration and Windows DirectComposition by default on win32', () => {
-    const { appLike, disableHardwareAcceleration, appendSwitch } = createMockApp();
-
-    const result = configureGraphics(appLike, {
-      argv: ['multichat'],
-      env: {},
-      platform: 'win32',
-    });
-
-    expect(result).toEqual({
-      hardwareAccelerationEnabled: false,
-      source: 'default',
-      switchesApplied: [
-        'force-color-profile=srgb',
-        'disable-gpu-compositing',
-        'disable-direct-composition',
-      ],
-    });
-    expect(disableHardwareAcceleration).toHaveBeenCalledTimes(1);
-    expect(appendSwitch.mock.calls).toEqual([
-      ['force-color-profile', 'srgb'],
-      ['disable-gpu-compositing'],
-      ['disable-direct-composition'],
-    ]);
-  });
-
-  it.each(['darwin', 'linux'] as const)(
-    'disables hardware acceleration without disable-direct-composition by default on %s',
+  it.each(['win32', 'darwin', 'linux'] as const)(
+    'keeps hardware acceleration enabled by default on %s while forcing sRGB color profile',
     (platform) => {
       const { appLike, disableHardwareAcceleration, appendSwitch } = createMockApp();
 
@@ -50,19 +24,16 @@ describe('configureGraphics', () => {
       });
 
       expect(result).toEqual({
-        hardwareAccelerationEnabled: false,
+        hardwareAccelerationEnabled: true,
         source: 'default',
-        switchesApplied: ['force-color-profile=srgb', 'disable-gpu-compositing'],
+        switchesApplied: ['force-color-profile=srgb'],
       });
-      expect(disableHardwareAcceleration).toHaveBeenCalledTimes(1);
-      expect(appendSwitch.mock.calls).toEqual([
-        ['force-color-profile', 'srgb'],
-        ['disable-gpu-compositing'],
-      ]);
+      expect(disableHardwareAcceleration).not.toHaveBeenCalled();
+      expect(appendSwitch.mock.calls).toEqual([['force-color-profile', 'srgb']]);
     },
   );
 
-  it('records source as setting when hardwareAcceleration is explicitly false', () => {
+  it('disables hardware acceleration and Windows DirectComposition when persisted setting is false on win32', () => {
     const { appLike, disableHardwareAcceleration, appendSwitch } = createMockApp();
 
     const result = configureGraphics(appLike, {
@@ -88,6 +59,31 @@ describe('configureGraphics', () => {
       ['disable-direct-composition'],
     ]);
   });
+
+  it.each(['darwin', 'linux'] as const)(
+    'disables hardware acceleration without disable-direct-composition when setting is false on %s',
+    (platform) => {
+      const { appLike, disableHardwareAcceleration, appendSwitch } = createMockApp();
+
+      const result = configureGraphics(appLike, {
+        hardwareAcceleration: false,
+        argv: ['multichat'],
+        env: {},
+        platform,
+      });
+
+      expect(result).toEqual({
+        hardwareAccelerationEnabled: false,
+        source: 'setting',
+        switchesApplied: ['force-color-profile=srgb', 'disable-gpu-compositing'],
+      });
+      expect(disableHardwareAcceleration).toHaveBeenCalledTimes(1);
+      expect(appendSwitch.mock.calls).toEqual([
+        ['force-color-profile', 'srgb'],
+        ['disable-gpu-compositing'],
+      ]);
+    },
+  );
 
   it.each(['win32', 'darwin', 'linux'] as const)(
     'enables hardware acceleration from persisted setting on %s while keeping force-color-profile=srgb',

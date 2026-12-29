@@ -37,7 +37,7 @@ export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
   showChatBadges: true,
   chatBadges: { ...DEFAULT_CHAT_BADGES },
   animateEmotes: true,
-  hardwareAcceleration: false,
+  hardwareAcceleration: true,
 };
 
 export const DEFAULT_PLATFORMS: PlatformConfig = {

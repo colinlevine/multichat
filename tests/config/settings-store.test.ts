@@ -123,7 +123,7 @@ describe('SettingsStore', () => {
         showChatBadges: true,
         chatBadges: { twitch: true, youtube: false, x: true },
         animateEmotes: true,
-        hardwareAcceleration: false,
+        hardwareAcceleration: true,
       },
     });
   });
@@ -367,7 +367,7 @@ describe('SettingsStore', () => {
         showChatBadges: false,
         chatBadges: { twitch: false, youtube: false, x: false },
         animateEmotes: false,
-        hardwareAcceleration: true,
+        hardwareAcceleration: false,
       },
     });
 
@@ -427,7 +427,7 @@ describe('readSettingsSync', () => {
         appearance: {
           fontSize: 4,
           animateEmotes: false,
-          hardwareAcceleration: true,
+          hardwareAcceleration: false,
         },
       }),
       'utf8',
@@ -446,7 +446,7 @@ describe('readSettingsSync', () => {
         ...DEFAULT_SETTINGS.appearance,
         fontSize: 8,
         animateEmotes: false,
-        hardwareAcceleration: true,
+        hardwareAcceleration: false,
       },
     });
   });

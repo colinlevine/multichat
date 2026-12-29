@@ -26,9 +26,9 @@ export function configureGraphics(
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
 
-  let hardwareAccelerationEnabled = false;
+  let hardwareAccelerationEnabled = true;
   let source: GraphicsConfigResult['source'] =
-    options.hardwareAcceleration === false ? 'setting' : 'default';
+    options.hardwareAcceleration === true ? 'setting' : 'default';
 
   if (argv.includes('--disable-gpu')) {
     hardwareAccelerationEnabled = false;
@@ -39,8 +39,8 @@ export function configureGraphics(
   } else if (env.MULTICHAT_ENABLE_GPU === '1' || env.MULTICHAT_ENABLE_GPU === 'true') {
     hardwareAccelerationEnabled = true;
     source = 'env-enable';
-  } else if (options.hardwareAcceleration === true) {
-    hardwareAccelerationEnabled = true;
+  } else if (options.hardwareAcceleration === false) {
+    hardwareAccelerationEnabled = false;
     source = 'setting';
   }
 

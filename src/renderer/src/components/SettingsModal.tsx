@@ -610,7 +610,8 @@ function SettingsModalBody({
                       <span>Enable Hardware Acceleration</span>
                     </label>
                     <p className="settings-warning-note">
-                      May cause subtle background flickers. Takes effect after restarting multichat.
+                      Uncheck to use software rendering if you notice subtle background flickers.
+                      Takes effect after restarting multichat.
                     </p>
                     {settings.appearance.hardwareAcceleration !== initialHardwareAcceleration ? (
                       <p className="settings-restart-note" role="status">
