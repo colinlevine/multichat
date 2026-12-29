@@ -853,8 +853,8 @@ describe('multichat renderer UI', () => {
     await screen.findByRole('button', { name: /twitch shroud/i });
 
     const logEl = screen.getByRole('log');
-    expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('20px');
-    expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('20px');
+    expect(logEl.style.getPropertyValue('--chat-font-size')).toBe('14px');
+    expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('14px');
 
     fireEvent.click(screen.getByRole('button', { name: /^settings$/i }));
     const dialog = screen.getByRole('dialog', { name: /settings/i });
@@ -862,7 +862,7 @@ describe('multichat renderer UI', () => {
     const fontInput = within(dialog).getByLabelText(/font size \(px\)/i);
     expect(fontInput).toHaveAttribute('min', '8');
     expect(fontInput).not.toHaveAttribute('max');
-    expect(fontInput).toHaveValue(20);
+    expect(fontInput).toHaveValue(14);
 
     fireEvent.change(fontInput, { target: { value: '72' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /apply appearance/i }));

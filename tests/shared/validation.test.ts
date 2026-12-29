@@ -83,24 +83,39 @@ describe('shared validation & normalization', () => {
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('migrates untouched v1 default desktop font size (13) to 20 while keeping OBS default 16', () => {
-    const migrated = sanitizeSettings({
+  it('migrates untouched v1 (13) and v2 (20) default desktop font sizes to 14 while keeping OBS default 16 and custom values', () => {
+    const migratedV1 = sanitizeSettings({
       platforms: { twitch: 'shroud', youtube: '', x: '' },
       obsOverlay: { fontSize: 16 },
       appearance: { fontSize: 13 },
     });
-    expect(migrated.schemaVersion).toBe(2);
-    expect(migrated.appearance.fontSize).toBe(20);
-    expect(migrated.obsOverlay.fontSize).toBe(16);
-    expect(migrated.appearance.showChatBadges).toBe(true);
-    expect(migrated.obsOverlay.showChatBadges).toBe(true);
+    expect(migratedV1.schemaVersion).toBe(3);
+    expect(migratedV1.appearance.fontSize).toBe(14);
+    expect(migratedV1.obsOverlay.fontSize).toBe(16);
+    expect(migratedV1.appearance.showChatBadges).toBe(true);
+    expect(migratedV1.obsOverlay.showChatBadges).toBe(true);
+
+    const migratedV2 = sanitizeSettings({
+      schemaVersion: 2,
+      platforms: { twitch: 'shroud', youtube: '', x: '' },
+      obsOverlay: { fontSize: 16 },
+      appearance: { fontSize: 20 },
+    });
+    expect(migratedV2.schemaVersion).toBe(3);
+    expect(migratedV2.appearance.fontSize).toBe(14);
 
     const customV2 = sanitizeSettings({
       schemaVersion: 2,
-      appearance: { fontSize: 13 },
+      appearance: { fontSize: 26 },
       obsOverlay: { fontSize: 24 },
     });
-    expect(customV2.appearance.fontSize).toBe(13);
+    expect(customV2.appearance.fontSize).toBe(26);
     expect(customV2.obsOverlay.fontSize).toBe(24);
+
+    const customV3 = sanitizeSettings({
+      schemaVersion: 3,
+      appearance: { fontSize: 20 },
+    });
+    expect(customV3.appearance.fontSize).toBe(20);
   });
 });

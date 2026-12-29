@@ -8,7 +8,7 @@ import type {
   PlatformStatus,
 } from './types';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 export const MIN_FONT_SIZE = 8;
 
 export const DEFAULT_CHAT_BADGES: ChatBadgeVisibility = {
@@ -30,7 +30,7 @@ export const DEFAULT_OBS_SETTINGS: ObsOverlaySettings = {
 };
 
 export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
-  fontSize: 20,
+  fontSize: 14,
   showTimestamps: true,
   compactMode: true,
   maxBufferMessages: 500,
@@ -166,9 +166,10 @@ function sanitizeChatBadges(raw: unknown): ChatBadgeVisibility {
 export function sanitizeSettings(raw: unknown): AppSettings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const rawSchemaVersion = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
-  const isLegacyV1 =
-    rawSchemaVersion < CURRENT_SCHEMA_VERSION &&
-    (obj.platforms !== undefined || obj.obsOverlay !== undefined || obj.appearance !== undefined);
+  const hasPersistedData =
+    obj.platforms !== undefined || obj.obsOverlay !== undefined || obj.appearance !== undefined;
+  const isLegacyV1 = rawSchemaVersion < 2 && hasPersistedData;
+  const isLegacyV2 = rawSchemaVersion === 2 && hasPersistedData;
 
   const rawPlatforms =
     obj.platforms && typeof obj.platforms === 'object'
@@ -185,7 +186,9 @@ export function sanitizeSettings(raw: unknown): AppSettings {
 
   const rawObsFontSize = rawObs.fontSize;
   const rawAppFontSize =
-    isLegacyV1 && rawApp.fontSize === 13 ? DEFAULT_APPEARANCE_SETTINGS.fontSize : rawApp.fontSize;
+    (isLegacyV1 && rawApp.fontSize === 13) || (isLegacyV2 && rawApp.fontSize === 20)
+      ? DEFAULT_APPEARANCE_SETTINGS.fontSize
+      : rawApp.fontSize;
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
