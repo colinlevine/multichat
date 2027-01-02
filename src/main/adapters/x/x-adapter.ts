@@ -88,7 +88,11 @@ export class XAdapter implements PlatformAdapter {
   }
 
   async connect(target: string): Promise<void> {
+    const hadPreviousTarget = this.lastStatus.state !== 'idle';
     this.teardownActiveConnection();
+    if (hadPreviousTarget) {
+      void this.disposeSessionBridge();
+    }
 
     const normalized = normalizeXInput(target);
     if (!normalized) {
@@ -119,11 +123,23 @@ export class XAdapter implements PlatformAdapter {
 
   async disconnect(): Promise<void> {
     this.teardownActiveConnection();
-    this.emitStatus({
-      platform: 'x',
-      state: 'idle',
-      target: '',
-    });
+    const gen = this.connectionGen;
+    await this.disposeSessionBridge();
+    if (gen === this.connectionGen) {
+      this.emitStatus({
+        platform: 'x',
+        state: 'idle',
+        target: '',
+      });
+    }
+  }
+
+  private async disposeSessionBridge(): Promise<void> {
+    try {
+      await this.sessionBridge.dispose?.();
+    } catch {
+      // Best-effort teardown; never block disconnect or target switches.
+    }
   }
 
   private teardownActiveConnection(): void {

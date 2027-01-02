@@ -106,44 +106,55 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
+    let hydrated = false;
+    type PendingEvent =
+      | { type: 'message'; data: ChatMessage }
+      | { type: 'delete'; data: ChatDeleteEvent }
+      | { type: 'status'; data: PlatformStatus }
+      | { type: 'obs'; data: ObsServerStatus }
+      | { type: 'settings'; data: AppSettings };
+    const pendingEvents: PendingEvent[] = [];
     const api = window.multichat;
 
-    const unsubMessage = api.onChatMessage((msg) => {
-      if (cancelled) return;
-      setMessages((prev) => clampMessages([...prev, tagMessage(msg)], maxBufferRef.current));
-    });
+    const appendUnique = (list: FeedMessage[], msg: ChatMessage, limit: number): FeedMessage[] =>
+      list.some((item) => item.message.id === msg.id)
+        ? list
+        : clampMessages([...list, tagMessage(msg)], limit);
 
-    const unsubDelete = api.onChatDelete((ev) => {
+    const dispatch = (ev: PendingEvent): void => {
       if (cancelled) return;
-      setMessages((prev) => applyChatDelete(prev, ev));
-    });
+      if (!hydrated) {
+        pendingEvents.push(ev);
+        return;
+      }
+      if (ev.type === 'message') {
+        setMessages((prev) => appendUnique(prev, ev.data, maxBufferRef.current));
+      } else if (ev.type === 'delete') {
+        setMessages((prev) => applyChatDelete(prev, ev.data));
+      } else if (ev.type === 'status') {
+        setStatuses((prev) => ({ ...prev, [ev.data.platform]: ev.data }));
+      } else if (ev.type === 'obs') {
+        setObsStatus(ev.data);
+      } else {
+        syncSettings(ev.data);
+      }
+    };
 
-    const unsubStatus = api.onPlatformStatus((status) => {
-      if (cancelled) return;
-      setStatuses((prev) => ({ ...prev, [status.platform]: status }));
-    });
-
-    const unsubObs = api.onObsStatus((nextObs) => {
-      if (cancelled) return;
-      setObsStatus(nextObs);
-    });
-
-    const unsubSettings = api.onSettingsChanged((nextSettings) => {
-      if (cancelled) return;
-      syncSettings(nextSettings);
-    });
-
-    const unsubUpdate = api.onUpdateAvailable((info) => {
-      if (cancelled) return;
-      setUpdateInfo(info);
-    });
+    const unsubs = [
+      api.onChatMessage((data) => dispatch({ type: 'message', data })),
+      api.onChatDelete((data) => dispatch({ type: 'delete', data })),
+      api.onPlatformStatus((data) => dispatch({ type: 'status', data })),
+      api.onObsStatus((data) => dispatch({ type: 'obs', data })),
+      api.onSettingsChanged((data) => dispatch({ type: 'settings', data })),
+      api.onUpdateAvailable((info) => {
+        if (!cancelled) setUpdateInfo(info);
+      }),
+    ];
 
     api
       .getUpdateInfo()
       .then((info) => {
-        if (!cancelled && info) {
-          setUpdateInfo(info);
-        }
+        if (!cancelled && info) setUpdateInfo(info);
       })
       .catch(() => {
         // Silent failure: update checks must never disrupt startup.
@@ -153,32 +164,59 @@ export function App() {
       .getInitialState()
       .then((initial) => {
         if (cancelled) return;
-        prevPlatformsRef.current = initial.settings.platforms;
-        maxBufferRef.current = initial.settings.appearance.maxBufferMessages;
-        setSettings(initial.settings);
-        setStatuses(initial.statuses);
-        setMessages(
-          clampMessages(
-            initial.messages.map(tagMessage),
-            initial.settings.appearance.maxBufferMessages,
-          ),
+        let nextSettings = initial.settings;
+        let nextStatuses = { ...initial.statuses };
+        let nextObsStatus = initial.obsStatus;
+        let nextMessages = clampMessages(
+          initial.messages.map(tagMessage),
+          nextSettings.appearance.maxBufferMessages,
         );
-        setObsStatus(initial.obsStatus);
+
+        for (const ev of pendingEvents) {
+          if (ev.type === 'settings') {
+            nextSettings = ev.data;
+            if (!hasAtLeastOnePlatform(nextSettings.platforms)) {
+              nextMessageSeqRef.current = 0;
+              nextMessages = [];
+            } else {
+              nextMessages = clampMessages(nextMessages, nextSettings.appearance.maxBufferMessages);
+            }
+          } else if (ev.type === 'status') {
+            nextStatuses = { ...nextStatuses, [ev.data.platform]: ev.data };
+          } else if (ev.type === 'obs') {
+            nextObsStatus = ev.data;
+          } else if (ev.type === 'message') {
+            nextMessages = appendUnique(
+              nextMessages,
+              ev.data,
+              nextSettings.appearance.maxBufferMessages,
+            );
+          } else {
+            nextMessages = applyChatDelete(nextMessages, ev.data);
+          }
+        }
+
+        pendingEvents.length = 0;
+        hydrated = true;
+        prevPlatformsRef.current = nextSettings.platforms;
+        maxBufferRef.current = nextSettings.appearance.maxBufferMessages;
+        setSettings(nextSettings);
+        setStatuses(nextStatuses);
+        setMessages(nextMessages);
+        setObsStatus(nextObsStatus);
         setLoaded(true);
       })
       .catch((err) => {
         if (cancelled) return;
+        cancelled = true;
+        pendingEvents.length = 0;
         setLoadError(err instanceof Error ? err.message : 'Failed to initialize multichat');
       });
 
     return () => {
       cancelled = true;
-      unsubMessage();
-      unsubDelete();
-      unsubStatus();
-      unsubObs();
-      unsubSettings();
-      unsubUpdate();
+      pendingEvents.length = 0;
+      for (const unsub of unsubs) unsub();
     };
   }, [syncSettings, tagMessage]);
 

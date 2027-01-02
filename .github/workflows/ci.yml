@@ -24,6 +24,15 @@ on:
       mac_tests_summary:
         description: macOS vitest summary
         value: ${{ jobs.test-macos.outputs.tests_summary }}
+      ubuntu_launch_summary:
+        description: Ubuntu Electron cold launch timing (informational)
+        value: ${{ jobs.verify.outputs.launch_summary }}
+      win_launch_summary:
+        description: Windows Electron cold launch timing (informational)
+        value: ${{ jobs.test-windows.outputs.launch_summary }}
+      mac_launch_summary:
+        description: macOS Electron cold launch timing (informational)
+        value: ${{ jobs.test-macos.outputs.launch_summary }}
       typecheck:
         description: Typecheck outcome
         value: ${{ jobs.verify.outputs.typecheck }}
@@ -75,6 +84,7 @@ jobs:
       glue_loc: ${{ steps.measure.outputs.glue_loc }}
       core_loc: ${{ steps.measure.outputs.core_loc }}
       glue_pct: ${{ steps.measure.outputs.glue_pct }}
+      launch_summary: ${{ steps.launch.outputs.summary }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -142,6 +152,22 @@ jobs:
           done
           exit "$STATUS"
 
+      - name: Measure cold launch (Ubuntu, informational)
+        id: launch
+        if: always() && steps.measure.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          OUTPUT="$(bash scripts/measure.sh --startup --skip-build 2>&1 || true)"
+          echo "$OUTPUT"
+          SHOW_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^startup_show_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          WALL_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^electron_wall_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          if [ -n "$SHOW_MS" ] && [ -n "$WALL_MS" ]; then
+            echo "summary=\`${SHOW_MS} ms\` (wall \`${WALL_MS} ms\`)" >> "$GITHUB_OUTPUT"
+          else
+            echo "summary=unavailable" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Enforce verify gate
         shell: bash
         run: |
@@ -160,6 +186,7 @@ jobs:
     outputs:
       tests: ${{ steps.tests.outcome }}
       tests_summary: ${{ steps.parse_tests.outputs.summary }}
+      launch_summary: ${{ steps.launch.outputs.summary }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -196,6 +223,21 @@ jobs:
             }
           '
 
+      - name: Measure cold launch (Windows, informational)
+        id: launch
+        continue-on-error: true
+        shell: bash
+        run: |
+          OUTPUT="$(bash scripts/measure.sh --startup 2>&1 || true)"
+          echo "$OUTPUT"
+          SHOW_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^startup_show_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          WALL_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^electron_wall_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          if [ -n "$SHOW_MS" ] && [ -n "$WALL_MS" ]; then
+            echo "summary=\`${SHOW_MS} ms\` (wall \`${WALL_MS} ms\`)" >> "$GITHUB_OUTPUT"
+          else
+            echo "summary=unavailable" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Enforce Windows test gate
         shell: bash
         run: |
@@ -209,6 +251,7 @@ jobs:
     outputs:
       tests: ${{ steps.tests.outcome }}
       tests_summary: ${{ steps.parse_tests.outputs.summary }}
+      launch_summary: ${{ steps.launch.outputs.summary }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -244,6 +287,21 @@ jobs:
               fs.appendFileSync(process.env.GITHUB_OUTPUT, "summary=unavailable\n");
             }
           '
+
+      - name: Measure cold launch (macOS, informational)
+        id: launch
+        continue-on-error: true
+        shell: bash
+        run: |
+          OUTPUT="$(bash scripts/measure.sh --startup 2>&1 || true)"
+          echo "$OUTPUT"
+          SHOW_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^startup_show_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          WALL_MS="$(printf '%s\n' "$OUTPUT" | grep -E '^electron_wall_ms=' | tail -n 1 | cut -d= -f2- || true)"
+          if [ -n "$SHOW_MS" ] && [ -n "$WALL_MS" ]; then
+            echo "summary=\`${SHOW_MS} ms\` (wall \`${WALL_MS} ms\`)" >> "$GITHUB_OUTPUT"
+          else
+            echo "summary=unavailable" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Enforce macOS test gate
         shell: bash

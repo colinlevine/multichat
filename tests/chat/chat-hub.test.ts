@@ -53,13 +53,20 @@ class MockPlatformAdapter implements MockAdapterControls {
 
   constructor(
     platform: PlatformId,
-    private readonly options: { emitIdleOnDisconnect?: boolean } = {},
+    private readonly options: {
+      emitIdleOnDisconnect?: boolean;
+      connectHandler?: (target: string, adapter: MockPlatformAdapter) => Promise<void>;
+    } = {},
   ) {
     this.platform = platform;
   }
 
   async connect(target: string): Promise<void> {
     this.connectCalls.push(target);
+    if (this.options.connectHandler) {
+      await this.options.connectHandler(target, this);
+      return;
+    }
     this.emitStatus({ platform: this.platform, state: 'connecting', target });
     this.emitStatus({ platform: this.platform, state: 'connected', target });
   }
@@ -1116,5 +1123,369 @@ describe('ChatHub integration', () => {
     expect(badgeEngine.getActiveRoomId()).toBeNull();
     expect(badgeEngine.getBadgeAsset('subscriber', '2036')).toBeUndefined();
     expect(badgeEngine.getBadgeAsset('nasa-artemis-ii', '1')?.title).toBe('NASA Artemis II');
+  });
+});
+
+interface Deferred<T = void> {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('ChatHub non-blocking background startup', () => {
+  it('returns pre-seeded initialSettings before start() and resolves start({ background: true }) immediately despite hanging fetches and connects', async () => {
+    const filePath = await createTempSettingsPath();
+    const initialSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      platforms: {
+        twitch: 'https://twitch.tv/Shroud',
+        youtube: 'mkbhd',
+        x: '@streamerx',
+      },
+    };
+
+    const hangingEmoteFetch: FetchLike = () => new Promise(() => undefined);
+    const hangingBadgeFetch: BadgeFetchLike = () => new Promise(() => undefined);
+    const ytConnect = createDeferred<void>();
+    const xConnect = createDeferred<void>();
+
+    const adapters = {
+      twitch: new MockPlatformAdapter('twitch'),
+      youtube: new MockPlatformAdapter('youtube', {
+        connectHandler: async (target, adapter) => {
+          adapter.emitStatus({ platform: 'youtube', state: 'connecting', target });
+          await ytConnect.promise;
+          adapter.emitStatus({ platform: 'youtube', state: 'connected', target });
+        },
+      }),
+      x: new MockPlatformAdapter('x', {
+        connectHandler: async (target, adapter) => {
+          adapter.emitStatus({ platform: 'x', state: 'connecting', target });
+          await xConnect.promise;
+        },
+      }),
+    };
+
+    // 1. Passing initialSettings directly via ChatHubOptions immediately seeds getInitialState() before start().
+    const directHub = new ChatHub({
+      settingsFilePath: filePath,
+      initialSettings,
+      emoteEngine: new EmoteEngine({ fetchImpl: hangingEmoteFetch }),
+      badgeEngine: new BadgeEngine({ fetchImpl: hangingBadgeFetch }),
+      adapters,
+      obsServer: new ObsOverlayServer({ keepaliveIntervalMs: 60_000 }),
+      obsPortOverride: 0,
+    });
+    activeHubs.push(directHub);
+
+    const beforeStart = directHub.getInitialState();
+    expect(beforeStart.settings.platforms).toEqual({
+      twitch: 'shroud',
+      youtube: '@mkbhd',
+      x: 'streamerx',
+    });
+
+    // 2. Also verify via explicit pre-seeded SettingsStore that start({ background: true }) skips disk load().
+    const preseededStore = new SettingsStore({ filePath, initialSettings });
+    const loadSpy = vi.spyOn(preseededStore, 'load');
+    const bgAdapters = {
+      twitch: new MockPlatformAdapter('twitch'),
+      youtube: new MockPlatformAdapter('youtube', {
+        connectHandler: async (target, adapter) => {
+          adapter.emitStatus({ platform: 'youtube', state: 'connecting', target });
+          await ytConnect.promise;
+          adapter.emitStatus({ platform: 'youtube', state: 'connected', target });
+        },
+      }),
+      x: new MockPlatformAdapter('x', {
+        connectHandler: async (target, adapter) => {
+          adapter.emitStatus({ platform: 'x', state: 'connecting', target });
+          await xConnect.promise;
+        },
+      }),
+    };
+    const hub = new ChatHub({
+      settingsStore: preseededStore,
+      emoteEngine: new EmoteEngine({ fetchImpl: hangingEmoteFetch }),
+      badgeEngine: new BadgeEngine({ fetchImpl: hangingBadgeFetch }),
+      adapters: bgAdapters,
+      obsServer: new ObsOverlayServer({ keepaliveIntervalMs: 60_000 }),
+      obsPortOverride: 0,
+    });
+    activeHubs.push(hub);
+
+    const statusEvents: PlatformStatus[] = [];
+    hub.onPlatformStatus((s) => statusEvents.push(s));
+
+    const startedAt = Date.now();
+    const initialState = await hub.start({ background: true });
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThan(100);
+    expect(loadSpy).not.toHaveBeenCalled();
+    expect(initialState.settings.platforms).toEqual({
+      twitch: 'shroud',
+      youtube: '@mkbhd',
+      x: 'streamerx',
+    });
+    expect(initialState.statuses.twitch).toEqual({
+      platform: 'twitch',
+      state: 'connecting',
+      target: 'shroud',
+    });
+    expect(initialState.statuses.youtube).toEqual({
+      platform: 'youtube',
+      state: 'connecting',
+      target: '@mkbhd',
+    });
+    expect(initialState.statuses.x).toEqual({
+      platform: 'x',
+      state: 'connecting',
+      target: 'streamerx',
+    });
+
+    // Twitch finishes connecting in the background while YouTube and X remain hanging.
+    await vi.waitFor(() => {
+      expect(hub.getInitialState().statuses.twitch).toEqual({
+        platform: 'twitch',
+        state: 'connected',
+        target: 'shroud',
+      });
+    });
+    expect(bgAdapters.youtube.connectCalls).toEqual(['@mkbhd']);
+    expect(bgAdapters.x.connectCalls).toEqual(['streamerx']);
+    expect(hub.getInitialState().statuses.youtube.state).toBe('connecting');
+    expect(hub.getInitialState().statuses.x.state).toBe('connecting');
+
+    // Completing YouTube and failing X updates statuses cleanly in the background.
+    ytConnect.resolve();
+    xConnect.reject(new Error('X discovery failed'));
+
+    await vi.waitFor(() => {
+      expect(hub.getInitialState().statuses.youtube).toEqual({
+        platform: 'youtube',
+        state: 'connected',
+        target: '@mkbhd',
+      });
+      expect(hub.getInitialState().statuses.x).toEqual({
+        platform: 'x',
+        state: 'error',
+        target: 'streamerx',
+        detail: 'X discovery failed',
+      });
+    });
+    expect(statusEvents.some((s) => s.platform === 'x' && s.state === 'error')).toBe(true);
+  });
+
+  it('does not block updateSettings, updatePlatforms, or stop behind hanging background connects and ignores preempted failures/completions', async () => {
+    const filePath = await createTempSettingsPath();
+    const initialSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      platforms: {
+        twitch: '',
+        youtube: '@mkbhd',
+        x: 'streamerx',
+      },
+    };
+
+    const ytFirstConnect = createDeferred<void>();
+    const xFirstConnect = createDeferred<void>();
+    let ytCallIndex = 0;
+
+    const adapters = {
+      twitch: new MockPlatformAdapter('twitch'),
+      youtube: new MockPlatformAdapter('youtube', {
+        connectHandler: async (target, adapter) => {
+          ytCallIndex += 1;
+          if (ytCallIndex === 1) {
+            await ytFirstConnect.promise;
+            // Even if a stale connect emits a late completion after preemption, it must be ignored.
+            adapter.emitStatus({ platform: 'youtube', state: 'connected', target });
+            return;
+          }
+          adapter.emitStatus({ platform: 'youtube', state: 'connecting', target });
+          adapter.emitStatus({ platform: 'youtube', state: 'connected', target });
+        },
+      }),
+      x: new MockPlatformAdapter('x', {
+        connectHandler: async () => {
+          await xFirstConnect.promise;
+        },
+      }),
+    };
+
+    const hub = new ChatHub({
+      settingsFilePath: filePath,
+      initialSettings,
+      emoteEngine: new EmoteEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      badgeEngine: new BadgeEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      adapters,
+      obsServer: new ObsOverlayServer({ keepaliveIntervalMs: 60_000 }),
+      obsPortOverride: 0,
+    });
+    activeHubs.push(hub);
+
+    await hub.start({ background: true });
+    await vi.waitFor(() => {
+      expect(adapters.youtube.connectCalls).toEqual(['@mkbhd']);
+      expect(adapters.x.connectCalls).toEqual(['streamerx']);
+    });
+
+    // 1. updateSettings({ appearance }) executes immediately while YouTube & X connects are hanging.
+    const settingsStartedAt = Date.now();
+    const updated = await hub.updateSettings({ appearance: { fontSize: 18 } });
+    expect(Date.now() - settingsStartedAt).toBeLessThan(100);
+    expect(updated.settings.appearance.fontSize).toBe(18);
+
+    // 2. updatePlatforms(...) preempts hanging YouTube (@mkbhd -> @other) and removes hanging X immediately.
+    const platformsStartedAt = Date.now();
+    await hub.updatePlatforms({
+      twitch: '',
+      youtube: '@other',
+      x: '',
+    });
+    expect(Date.now() - platformsStartedAt).toBeLessThan(100);
+    expect(adapters.youtube.disconnectCount).toBe(1);
+    expect(adapters.youtube.connectCalls).toEqual(['@mkbhd', '@other']);
+    expect(adapters.x.disconnectCount).toBe(1);
+    expect(hub.getInitialState().statuses.youtube).toEqual({
+      platform: 'youtube',
+      state: 'connected',
+      target: '@other',
+    });
+    expect(hub.getInitialState().statuses.x).toEqual({
+      platform: 'x',
+      state: 'idle',
+      target: '',
+    });
+
+    const lateStatusEvents: PlatformStatus[] = [];
+    hub.onPlatformStatus((s) => lateStatusEvents.push(s));
+
+    // Late completion on preempted YouTube and late rejection on preempted X must both be ignored.
+    ytFirstConnect.resolve();
+    xFirstConnect.reject(new Error('stale X timeout'));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(lateStatusEvents).toEqual([]);
+    expect(hub.getInitialState().statuses.youtube).toEqual({
+      platform: 'youtube',
+      state: 'connected',
+      target: '@other',
+    });
+    expect(hub.getInitialState().statuses.x).toEqual({
+      platform: 'x',
+      state: 'idle',
+      target: '',
+    });
+
+    // 3. Verify stop() also executes immediately during a hanging background connect and ignores late rejections.
+    const stopFilePath = await createTempSettingsPath();
+    const hangingYt = createDeferred<void>();
+    const stopAdapters = {
+      twitch: new MockPlatformAdapter('twitch'),
+      youtube: new MockPlatformAdapter('youtube', {
+        connectHandler: async () => {
+          await hangingYt.promise;
+        },
+      }),
+      x: new MockPlatformAdapter('x'),
+    };
+    const stopHub = new ChatHub({
+      settingsFilePath: stopFilePath,
+      initialSettings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: '', youtube: '@mkbhd', x: '' },
+      },
+      emoteEngine: new EmoteEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      badgeEngine: new BadgeEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      adapters: stopAdapters,
+      obsServer: new ObsOverlayServer({ keepaliveIntervalMs: 60_000 }),
+      obsPortOverride: 0,
+    });
+    activeHubs.push(stopHub);
+
+    await stopHub.start({ background: true });
+    await vi.waitFor(() => {
+      expect(stopAdapters.youtube.connectCalls).toEqual(['@mkbhd']);
+    });
+
+    const statusesAfterStop: PlatformStatus[] = [];
+    stopHub.onPlatformStatus((s) => statusesAfterStop.push(s));
+
+    const stopStartedAt = Date.now();
+    await stopHub.stop();
+    expect(Date.now() - stopStartedAt).toBeLessThan(100);
+    expect(stopAdapters.youtube.disconnectCount).toBe(1);
+
+    hangingYt.reject(new Error('late error after stop'));
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(statusesAfterStop).toEqual([]);
+    expect(stopHub.getInitialState().statuses.youtube).toEqual({
+      platform: 'youtube',
+      state: 'idle',
+      target: '',
+    });
+  });
+
+  it('starts the OBS overlay server asynchronously and emits onObsStatus when enabled in pre-seeded initialSettings', async () => {
+    const filePath = await createTempSettingsPath();
+    const initialSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      platforms: { twitch: '', youtube: '@mkbhd', x: '' },
+      obsOverlay: {
+        ...DEFAULT_SETTINGS.obsOverlay,
+        enabled: true,
+      },
+    };
+
+    const adapters = {
+      twitch: new MockPlatformAdapter('twitch'),
+      youtube: new MockPlatformAdapter('youtube', {
+        connectHandler: () => new Promise(() => undefined),
+      }),
+      x: new MockPlatformAdapter('x'),
+    };
+
+    const hub = new ChatHub({
+      settingsFilePath: filePath,
+      initialSettings,
+      emoteEngine: new EmoteEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      badgeEngine: new BadgeEngine({ fetchImpl: () => new Promise(() => undefined) }),
+      adapters,
+      obsServer: new ObsOverlayServer({ keepaliveIntervalMs: 60_000 }),
+      obsPortOverride: 0,
+    });
+    activeHubs.push(hub);
+
+    const obsStatuses: ObsServerStatus[] = [];
+    hub.onObsStatus((status) => obsStatuses.push(status));
+
+    const startedAt = Date.now();
+    const initialState = await hub.start({ background: true });
+    expect(Date.now() - startedAt).toBeLessThan(100);
+    expect(initialState.settings.obsOverlay.enabled).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(obsStatuses).toHaveLength(1);
+      expect(obsStatuses[0].running).toBe(true);
+    });
+
+    expect(obsStatuses[0].port).toBeTypeOf('number');
+    expect(obsStatuses[0].url).toBe(`http://127.0.0.1:${obsStatuses[0].port}/overlay`);
+    expect(hub.getInitialState().obsStatus).toEqual(obsStatuses[0]);
   });
 });

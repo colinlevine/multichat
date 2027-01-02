@@ -1,4 +1,4 @@
-import { Innertube } from 'youtubei.js';
+import type { Innertube } from 'youtubei.js';
 import type {
   ChatDeleteEvent,
   PlatformAdapter,
@@ -140,7 +140,10 @@ export function createInnertubeClient(): YouTubeClient {
 
   const getInnertube = async (): Promise<Innertube> => {
     if (!innertubePromise) {
-      innertubePromise = Innertube.create().catch((err) => {
+      innertubePromise = (async () => {
+        const { Innertube } = await import('youtubei.js');
+        return Innertube.create();
+      })().catch((err) => {
         innertubePromise = null;
         throw err;
       });

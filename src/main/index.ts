@@ -12,6 +12,7 @@ let updateChecker: UpdateChecker | null = null;
 let isQuitting = false;
 let hasCreatedMainWindow = false;
 
+const processStartMs = Date.now();
 const settingsFilePath = join(app.getPath('userData'), 'settings.json');
 const startupSettings = readSettingsSync(settingsFilePath);
 configureGraphics(app, {
@@ -80,6 +81,11 @@ function createMainWindow(): BrowserWindow {
   });
 
   win.once('ready-to-show', () => {
+    if (process.env.MULTICHAT_BENCHMARK_STARTUP === '1') {
+      console.log(`startup_show_ms=${Date.now() - processStartMs}`);
+      app.exit(0);
+      return;
+    }
     if (!win.isDestroyed()) {
       win.show();
     }
@@ -151,19 +157,23 @@ function registerIpcHandlers(hub: ChatHub, checker: UpdateChecker): void {
   checker.onUpdateAvailable((info) => sendToRenderer(IPC_CHANNELS.UPDATE_AVAILABLE, info));
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
+  if (process.env.MULTICHAT_BENCHMARK_STARTUP === '1') {
+    console.log(`startup_ready_ms=${Date.now() - processStartMs}`);
+  }
   configureApplicationMenu();
   chatHub = new ChatHub({
     settingsFilePath,
+    initialSettings: startupSettings,
   });
   updateChecker = new UpdateChecker({
     currentVersion: app.getVersion(),
   });
   registerIpcHandlers(chatHub, updateChecker);
-  await chatHub.start();
-  updateChecker.start();
   hasCreatedMainWindow = true;
   mainWindow = createMainWindow();
+  void chatHub.start({ background: true });
+  updateChecker.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

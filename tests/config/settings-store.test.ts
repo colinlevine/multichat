@@ -23,10 +23,131 @@ describe('SettingsStore', () => {
     const filePath = join(workDir, 'nonexistent', 'settings.json');
     const store = new SettingsStore({ filePath });
 
+    expect(store.isPreseeded).toBe(false);
     expect(store.get()).toEqual(DEFAULT_SETTINGS);
     const loaded = await store.load();
     expect(loaded).toEqual(DEFAULT_SETTINGS);
     expect(store.get()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('preseeds sanitized and cloned settings from initialSettings without calling load()', () => {
+    const filePath = join(workDir, 'nonexistent', 'settings.json');
+    const initialSettings: AppSettings = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      platforms: {
+        twitch: '  #Shroud  ',
+        youtube: 'NASA',
+        x: '@jack',
+      },
+      obsOverlay: {
+        enabled: true,
+        port: 42,
+        fontSize: 24,
+        maxMessages: 1,
+        fadeAfterSeconds: -10,
+        showTimestamps: true,
+        showPlatformBadges: false,
+        showChatBadges: true,
+        chatBadges: { twitch: false, youtube: true, x: false },
+      },
+      appearance: {
+        fontSize: 4,
+        showTimestamps: false,
+        compactMode: false,
+        maxBufferMessages: 999999,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: false, x: true },
+        animateEmotes: false,
+        hardwareAcceleration: false,
+      },
+    };
+
+    const store = new SettingsStore({ filePath, initialSettings });
+
+    expect(store.isPreseeded).toBe(true);
+
+    const expected: AppSettings = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      platforms: {
+        twitch: 'shroud',
+        youtube: '@NASA',
+        x: 'jack',
+      },
+      obsOverlay: {
+        enabled: true,
+        port: 1024,
+        fontSize: 24,
+        maxMessages: 5,
+        fadeAfterSeconds: 0,
+        showTimestamps: true,
+        showPlatformBadges: false,
+        showChatBadges: true,
+        chatBadges: { twitch: false, youtube: true, x: false },
+      },
+      appearance: {
+        fontSize: 8,
+        showTimestamps: false,
+        compactMode: false,
+        maxBufferMessages: 5000,
+        showChatBadges: true,
+        chatBadges: { twitch: true, youtube: false, x: true },
+        animateEmotes: false,
+        hardwareAcceleration: false,
+      },
+    };
+
+    expect(store.get()).toEqual(expected);
+
+    initialSettings.platforms.twitch = 'mutated';
+    initialSettings.obsOverlay.enabled = false;
+    initialSettings.obsOverlay.chatBadges.youtube = false;
+    initialSettings.appearance.fontSize = 99;
+    initialSettings.appearance.chatBadges.x = false;
+
+    expect(store.get()).toEqual(expected);
+  });
+
+  it('still reads and reconciles from disk when load() is called explicitly on a preseeded store', async () => {
+    const filePath = join(workDir, 'settings.json');
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        platforms: {
+          twitch: 'hasanabi',
+          youtube: '@Ludwig',
+          x: '',
+        },
+        appearance: {
+          fontSize: 22,
+          animateEmotes: true,
+          hardwareAcceleration: true,
+        },
+      }),
+      'utf8',
+    );
+
+    const store = new SettingsStore({
+      filePath,
+      initialSettings: {
+        ...DEFAULT_SETTINGS,
+        platforms: { twitch: 'shroud', youtube: '', x: '' },
+        obsOverlay: { ...DEFAULT_SETTINGS.obsOverlay, chatBadges: { ...DEFAULT_CHAT_BADGES } },
+        appearance: {
+          ...DEFAULT_SETTINGS.appearance,
+          fontSize: 18,
+          chatBadges: { ...DEFAULT_CHAT_BADGES },
+        },
+      },
+    });
+
+    expect(store.isPreseeded).toBe(true);
+    expect(store.get().platforms.twitch).toBe('shroud');
+
+    const loaded = await store.load();
+    expect(loaded.platforms).toEqual({ twitch: 'hasanabi', youtube: '@Ludwig', x: '' });
+    expect(loaded.appearance.fontSize).toBe(22);
+    expect(store.get()).toEqual(loaded);
   });
 
   it('returns cloned settings from get() so external mutations do not corrupt state', async () => {
