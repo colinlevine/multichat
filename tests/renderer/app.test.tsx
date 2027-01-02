@@ -1281,4 +1281,160 @@ describe('multichat renderer UI', () => {
     unmount();
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('buffers push events arriving before getInitialState resolves without clobbering status/OBS or duplicating messages', async () => {
+    let resolveInitial!: (state: InitialAppState) => void;
+    const initialPromise = new Promise<InitialAppState>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    const mock = createMockMultichat();
+    mock.api.getInitialState = vi.fn(() => initialPromise);
+
+    const makeMsg = (id: string, text: string): ChatMessage => ({
+      id,
+      platform: 'twitch',
+      authorName: 'alice',
+      authorDisplayName: 'Alice',
+      badges: [],
+      rawText: text,
+      timestamp: 1_700_000_000_000,
+      segments: [{ type: 'text', text }],
+    });
+
+    const msgInitialDeleted = makeMsg('m-initial-deleted', 'Initial then deleted');
+    const msgShared = makeMsg('m-shared', 'Shared message');
+    const msgNew = makeMsg('m-new', 'Buffered new message');
+    const msgDeleted = makeMsg('m-deleted', 'Buffered then deleted');
+
+    const { container } = render(<App />);
+    expect(screen.getByText(/loading multichat/i)).toBeInTheDocument();
+
+    // Push events arrive while getInitialState() is still in flight
+    act(() => {
+      mock.emitStatus({ platform: 'twitch', state: 'connected', target: 'shroud' });
+      mock.emitObsStatus({
+        running: true,
+        port: 47821,
+        url: 'http://127.0.0.1:47821/overlay',
+      });
+      mock.emitMessage(msgShared);
+      mock.emitMessage(msgNew);
+      mock.emitMessage(msgDeleted);
+      mock.emitDelete({ platform: 'twitch', messageId: 'm-deleted' });
+      mock.emitDelete({ platform: 'twitch', messageId: 'm-initial-deleted' });
+    });
+
+    // Stale initial snapshot resolves with older connecting status, stopped OBS, and overlapping messages
+    await act(async () => {
+      resolveInitial({
+        settings: sanitizeSettings({
+          ...DEFAULT_SETTINGS,
+          platforms: { twitch: 'shroud', youtube: '', x: '' },
+          obsOverlay: { ...DEFAULT_SETTINGS.obsOverlay, enabled: true },
+        }),
+        statuses: {
+          twitch: { platform: 'twitch', state: 'connecting', target: 'shroud' },
+          youtube: { platform: 'youtube', state: 'idle', target: '' },
+          x: { platform: 'x', state: 'idle', target: '' },
+        },
+        obsStatus: { running: false, url: null, port: null },
+        messages: [msgInitialDeleted, msgShared],
+      });
+      await initialPromise;
+    });
+
+    const twitchPill = await screen.findByRole('button', { name: /twitch shroud/i });
+    const statusDot = within(twitchPill).getByLabelText('Connected');
+    expect(statusDot).toHaveClass('status-dot--connected');
+
+    // Overlapping message appears once; buffered new message is kept; deleted messages stay removed
+    expect(container.querySelectorAll('[data-message-id="m-shared"]')).toHaveLength(1);
+    expect(screen.getByText('Buffered new message')).toBeInTheDocument();
+    expect(screen.queryByText('Buffered then deleted')).not.toBeInTheDocument();
+    expect(screen.queryByText('Initial then deleted')).not.toBeInTheDocument();
+
+    // OBS status update from before hydration is preserved
+    fireEvent.click(screen.getByRole('button', { name: /^settings$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /obs browser source/i }));
+    expect(screen.getByLabelText(/obs browser source url/i)).toHaveValue(
+      'http://127.0.0.1:47821/overlay',
+    );
+
+    // Post-hydration events continue applying directly and deduplicating by ID
+    const msgPost = makeMsg('m-post', 'Post hydration message');
+    act(() => {
+      mock.emitMessage(msgPost);
+      mock.emitMessage(msgPost);
+    });
+    expect(container.querySelectorAll('[data-message-id="m-post"]')).toHaveLength(1);
+  });
+
+  it('replays buffered onSettingsChanged events arriving before getInitialState resolves', async () => {
+    let resolveInitial!: (state: InitialAppState) => void;
+    const initialPromise = new Promise<InitialAppState>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    const mock = createMockMultichat();
+    mock.api.getInitialState = vi.fn(() => initialPromise);
+
+    render(<App />);
+
+    const updatedSettings = sanitizeSettings({
+      ...DEFAULT_SETTINGS,
+      platforms: { twitch: 'shroud', youtube: '@lofi_girl', x: '' },
+      appearance: {
+        ...DEFAULT_SETTINGS.appearance,
+        fontSize: 24,
+        maxBufferMessages: 50,
+      },
+    });
+    const makeMsg = (id: string, text: string): ChatMessage => ({
+      id,
+      platform: 'twitch',
+      authorName: 'alice',
+      authorDisplayName: 'Alice',
+      badges: [],
+      rawText: text,
+      timestamp: 1_700_000_000_000,
+      segments: [{ type: 'text', text }],
+    });
+
+    act(() => {
+      mock.emitSettingsChanged(updatedSettings);
+      for (let i = 1; i <= 52; i += 1) {
+        mock.emitMessage(makeMsg(`buf-${i}`, `Buffered #${i}`));
+      }
+    });
+
+    await act(async () => {
+      resolveInitial({
+        settings: sanitizeSettings({
+          ...DEFAULT_SETTINGS,
+          platforms: { twitch: 'shroud', youtube: '', x: '' },
+          appearance: {
+            ...DEFAULT_SETTINGS.appearance,
+            fontSize: 14,
+            maxBufferMessages: 100,
+          },
+        }),
+        statuses: {
+          twitch: { platform: 'twitch', state: 'connected', target: 'shroud' },
+          youtube: { platform: 'youtube', state: 'connecting', target: '@lofi_girl' },
+          x: { platform: 'x', state: 'idle', target: '' },
+        },
+        obsStatus: { running: false, url: null, port: null },
+        messages: [],
+      });
+      await initialPromise;
+    });
+
+    expect(await screen.findByRole('button', { name: /youtube @lofi_girl/i })).toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue('--app-font-size')).toBe('24px');
+    expect(screen.queryByText('Buffered #1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Buffered #2')).not.toBeInTheDocument();
+    expect(screen.getByText('Buffered #3')).toBeInTheDocument();
+    expect(screen.getByText('Buffered #52')).toBeInTheDocument();
+  });
 });
