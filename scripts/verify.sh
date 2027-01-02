@@ -58,7 +58,11 @@ fi
 grep -q "contextIsolation: true" src/main/index.ts
 grep -q "nodeIntegration: false" src/main/index.ts
 grep -q "configureGraphics(" src/main/index.ts
-[ -x install.sh ] || { echo "ERROR: install.sh must exist and be executable" >&2; exit 1; }
+[ -f install.sh ] || { echo "ERROR: install.sh must exist" >&2; exit 1; }
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) [ -x install.sh ] || { echo "ERROR: install.sh must be executable" >&2; exit 1; } ;;
+esac
 bash -n install.sh
 
 echo "All verification checks passed."

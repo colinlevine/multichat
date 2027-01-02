@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BIN_DIR="${HOME}/.local/bin"
+BIN_DIR="${HOME:-}/.local/bin"
 LAUNCHER="${BIN_DIR}/multichat"
-DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
+DATA_HOME="${XDG_DATA_HOME:-${HOME:-}/.local/share}"
 APP_ROOT="${DATA_HOME}/multichat"
 APP_DIR="${APP_ROOT}/app"
 APPLICATIONS_DIR="${DATA_HOME}/applications"
@@ -16,12 +16,10 @@ ICON_URL="${MULTICHAT_ICON_URL:-https://raw.githubusercontent.com/colinlevine/mu
 
 tmp_dir=""
 new_dir=""
-
 cleanup() {
   if [ -n "${tmp_dir}" ]; then rm -rf "${tmp_dir}"; fi
   if [ -n "${new_dir}" ]; then rm -rf "${new_dir}"; fi
 }
-
 trap cleanup EXIT
 
 usage() {
@@ -35,6 +33,8 @@ Options:
   -h, --help       Show this help message and exit
 EOF
 }
+
+die() { echo "Error: $*" >&2; exit 1; }
 
 shell_quote() {
   local s="$1" sq="'" rep="'\"'\"'"
@@ -60,6 +60,22 @@ xdg_exec_quote() {
   fi
 }
 
+validate_paths() {
+  [ -n "${HOME:-}" ] || die "HOME is not set."
+  case "${HOME}${DATA_HOME}" in
+    *$'\n'*|*$'\r'*) die "HOME and XDG_DATA_HOME must not contain newlines." ;;
+  esac
+}
+
+download_file() {
+  local url="$1" dest="$2"
+  case "${url}" in
+    https://*) curl --proto '=https' --tlsv1.2 -fsSL "${url}" -o "${dest}" ;;
+    file://*) curl --proto '=file' -fsSL "${url}" -o "${dest}" ;;
+    *) die "refusing insecure download URL '${url}' (only https:// is allowed)." ;;
+  esac
+}
+
 refresh_caches() {
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "${APPLICATIONS_DIR}" >/dev/null 2>&1 || true
@@ -70,31 +86,28 @@ refresh_caches() {
 }
 
 uninstall_app() {
+  validate_paths
   rm -f "${LAUNCHER}" "${DESKTOP_FILE}" "${ICON_FILE}"
   rm -rf "${APP_ROOT}"
   refresh_caches
   echo "multichat has been uninstalled."
 }
 
-check_platform() {
+check_environment() {
   local os_name="${MULTICHAT_OS:-$(uname -s)}"
   local arch_name="${MULTICHAT_ARCH:-$(uname -m)}"
+  local uid="${MULTICHAT_EUID:-${EUID:-$(id -u)}}"
 
-  if [ "${os_name}" != "Linux" ]; then
-    echo "Error: unsupported OS '${os_name}'. This installer only supports Linux x86_64." >&2
-    exit 1
+  validate_paths
+  if [ "${uid}" -eq 0 ] && [ "${MULTICHAT_ALLOW_ROOT:-0}" != "1" ]; then
+    die "do not run as root/sudo; this installer installs per-user under ~/.local."
   fi
+  [ "${os_name}" = "Linux" ] || die "unsupported OS '${os_name}'. This installer only supports Linux x86_64."
   case "${arch_name}" in
     x86_64|amd64) ;;
-    *)
-      echo "Error: unsupported architecture '${arch_name}'. This installer only supports x86_64 (amd64)." >&2
-      exit 1
-      ;;
+    *) die "unsupported architecture '${arch_name}'. This installer only supports x86_64 (amd64)." ;;
   esac
-  if ! command -v curl >/dev/null 2>&1; then
-    echo "Error: 'curl' is required to install multichat." >&2
-    exit 1
-  fi
+  command -v curl >/dev/null 2>&1 || die "'curl' is required to install multichat."
 }
 
 install_icon() {
@@ -110,33 +123,29 @@ install_icon() {
       return 0
     fi
   done
-  curl -fsSL "${ICON_URL}" -o "${ICON_FILE}"
+  download_file "${ICON_URL}" "${ICON_FILE}"
 }
 
 install_app() {
   local extracted entry_name old_dir quoted_entry quoted_launcher
-  check_platform
+  check_environment
 
   tmp_dir="$(mktemp -d)"
   echo "Downloading multichat..."
-  curl -fsSL "${APPIMAGE_URL}" -o "${tmp_dir}/multichat.AppImage"
+  download_file "${APPIMAGE_URL}" "${tmp_dir}/multichat.AppImage"
   chmod +x "${tmp_dir}/multichat.AppImage"
 
   echo "Extracting AppImage..."
   (cd "${tmp_dir}" && ./multichat.AppImage --appimage-extract >/dev/null)
 
   extracted="${tmp_dir}/squashfs-root"
-  if [ ! -d "${extracted}" ]; then
-    echo "Error: AppImage extraction did not produce squashfs-root." >&2
-    exit 1
-  fi
+  [ -d "${extracted}" ] || die "AppImage extraction did not produce squashfs-root."
   if [ -x "${extracted}/AppRun" ]; then
     entry_name="AppRun"
   elif [ -x "${extracted}/multichat" ]; then
     entry_name="multichat"
   else
-    echo "Error: extracted AppImage is missing an executable AppRun or multichat entrypoint." >&2
-    exit 1
+    die "extracted AppImage is missing an executable AppRun or multichat entrypoint."
   fi
 
   mkdir -p "${APP_ROOT}" "${BIN_DIR}" "${APPLICATIONS_DIR}"
@@ -148,8 +157,7 @@ install_app() {
   if [ -e "${APP_DIR}" ]; then mv "${APP_DIR}" "${old_dir}"; fi
   if ! mv "${new_dir}" "${APP_DIR}"; then
     if [ -e "${old_dir}" ] && [ ! -e "${APP_DIR}" ]; then mv "${old_dir}" "${APP_DIR}" || true; fi
-    echo "Error: failed to activate extracted multichat directory." >&2
-    exit 1
+    die "failed to activate extracted multichat directory."
   fi
   new_dir=""
   rm -rf "${old_dir}"
@@ -165,7 +173,7 @@ EOF
   mv "${LAUNCHER}.tmp.$$" "${LAUNCHER}"
 
   quoted_launcher="$(xdg_exec_quote "${LAUNCHER}")"
-  cat > "${DESKTOP_FILE}" <<EOF
+  cat > "${DESKTOP_FILE}.tmp.$$" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -180,14 +188,13 @@ Keywords=twitch;youtube;x;chat;stream;obs;
 StartupWMClass=multichat
 StartupNotify=true
 EOF
+  mv "${DESKTOP_FILE}.tmp.$$" "${DESKTOP_FILE}"
 
   refresh_caches
   echo "Installed multichat to ${APP_DIR}."
   case ":${PATH:-}:" in
     *":${BIN_DIR}:"*) ;;
-    *)
-      echo "Note: ${BIN_DIR} is not in PATH (desktop app launcher works immediately); add: export PATH=\"\$HOME/.local/bin:\$PATH\""
-      ;;
+    *) echo "Note: ${BIN_DIR} is not in PATH (desktop app launcher works immediately); add: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
   esac
 }
 
@@ -201,8 +208,4 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-if [ "${mode}" = "uninstall" ]; then
-  uninstall_app
-else
-  install_app
-fi
+if [ "${mode}" = "uninstall" ]; then uninstall_app; else install_app; fi

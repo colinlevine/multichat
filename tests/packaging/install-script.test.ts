@@ -74,6 +74,8 @@ function runInstaller(
   delete env.MULTICHAT_ICON_URL;
   delete env.MULTICHAT_OS;
   delete env.MULTICHAT_ARCH;
+  delete env.MULTICHAT_EUID;
+  delete env.MULTICHAT_ALLOW_ROOT;
 
   for (const [key, value] of Object.entries(envOverrides)) {
     if (value === undefined) {
@@ -113,21 +115,26 @@ afterEach(() => {
   }
 });
 
-describe('install.sh Linux no-sudo installer', () => {
-  it('exists, is executable (0755), passes bash -n, and stays <= 220 lines', () => {
-    expect(existsSync(INSTALL_SCRIPT)).toBe(true);
+const isLinux = process.platform === 'linux';
 
-    const mode = statSync(INSTALL_SCRIPT).mode & 0o777;
-    expect(mode).toBe(0o755);
+describe('install.sh Linux no-sudo installer', () => {
+  it('exists, stays <= 220 lines, and passes Linux mode + bash -n checks', () => {
+    expect(existsSync(INSTALL_SCRIPT)).toBe(true);
 
     const lines = readFileSync(INSTALL_SCRIPT, 'utf8').trimEnd().split('\n');
     expect(lines.length).toBeLessThanOrEqual(220);
 
-    const syntaxCheck = spawnSync('bash', ['-n', INSTALL_SCRIPT], { encoding: 'utf8' });
-    expect(syntaxCheck.status, syntaxCheck.stderr).toBe(0);
+    if (isLinux) {
+      const mode = statSync(INSTALL_SCRIPT).mode & 0o777;
+      expect(mode).toBe(0o755);
+
+      const syntaxCheck = spawnSync('bash', ['-n', INSTALL_SCRIPT], { encoding: 'utf8' });
+      expect(syntaxCheck.status, syntaxCheck.stderr).toBe(0);
+    }
   });
 
-  it('performs a fresh install with launcher, extracted app, icon, desktop entry, and arg forwarding', () => {
+  describe.skipIf(!isLinux)('Linux execution', () => {
+    it('performs a fresh install with launcher, extracted app, icon, desktop entry, and arg forwarding', () => {
     const root = createTempDir('multichat-install-fresh-');
     const homeDir = join(root, 'home');
     mkdirSync(homeDir, { recursive: true });
@@ -308,5 +315,31 @@ describe('install.sh Linux no-sudo installer', () => {
     expect(armRes.status).not.toBe(0);
     expect(armRes.stderr).toContain('unsupported architecture');
     expect(armRes.stderr).toContain('aarch64');
+
+    const rootRes = runInstaller([], {
+      MULTICHAT_OS: 'Linux',
+      MULTICHAT_ARCH: 'x86_64',
+      MULTICHAT_EUID: '0',
+    });
+    expect(rootRes.status).not.toBe(0);
+    expect(rootRes.stderr).toContain('do not run as root/sudo');
+
+    const httpRes = runInstaller([], {
+      HOME: createTempDir('multichat-install-http-'),
+      MULTICHAT_OS: 'Linux',
+      MULTICHAT_ARCH: 'x86_64',
+      MULTICHAT_APPIMAGE_URL: 'http://example.com/multichat.AppImage',
+    });
+    expect(httpRes.status).not.toBe(0);
+    expect(httpRes.stderr).toContain('refusing insecure download URL');
+
+    const newlineHomeRes = runInstaller([], {
+      HOME: '/tmp/bad\nhome',
+      MULTICHAT_OS: 'Linux',
+      MULTICHAT_ARCH: 'x86_64',
+    });
+    expect(newlineHomeRes.status).not.toBe(0);
+    expect(newlineHomeRes.stderr).toContain('must not contain newlines');
+  });
   });
 });
