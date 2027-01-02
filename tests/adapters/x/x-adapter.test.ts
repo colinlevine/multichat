@@ -592,6 +592,116 @@ describe('XAdapter orchestration', () => {
     sockets[0].emitMessage(makeChatFrame({ uuid: 'after-dc', body: 'should be ignored' }));
     expect(messages).toHaveLength(1);
   });
+
+  it('disposes the session bridge on disconnect while discovery is in flight and resets status to idle', async () => {
+    const sockets: MockWebSocket[] = [];
+    const { fetchFn } = createChatmanAccessFetch({ roomId: '1PendingDisc999' });
+
+    let resolveDiscovery: (result: XSessionDiscoveryResult) => void = () => undefined;
+    let markDiscoveryStarted: () => void = () => undefined;
+    const onDiscoveryStarted = new Promise<void>((resolve) => {
+      markDiscoveryStarted = resolve;
+    });
+
+    const disposeSpy = vi.fn<() => Promise<void>>(async () => undefined);
+    const bridge: XSessionBridge = {
+      discoverLiveBroadcast: vi.fn(
+        () =>
+          new Promise<XSessionDiscoveryResult>((resolve) => {
+            resolveDiscovery = resolve;
+            markDiscoveryStarted();
+          }),
+      ),
+      dispose: disposeSpy,
+    };
+
+    const adapter = new XAdapter({
+      fetchFn,
+      wsFactory: (url) => {
+        const ws = new MockWebSocket(url);
+        sockets.push(ws);
+        return ws;
+      },
+      sessionBridge: bridge,
+    });
+
+    const statuses: PlatformStatus[] = [];
+    adapter.onStatus((s) => statuses.push(s));
+
+    const connectPromise = adapter.connect('@slowhandle');
+    await onDiscoveryStarted;
+
+    expect(disposeSpy).not.toHaveBeenCalled();
+
+    await adapter.disconnect();
+
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(statuses.at(-1)).toEqual({ platform: 'x', state: 'idle', target: '' });
+
+    // Resolving the stale discovery after disconnect must not reconnect or change status
+    resolveDiscovery({ status: 'found', broadcastId: '1PendingDisc999' });
+    await connectPromise;
+
+    expect(sockets).toHaveLength(0);
+    expect(statuses.at(-1)).toEqual({ platform: 'x', state: 'idle', target: '' });
+  });
+
+  it('swallows sessionBridge.dispose() errors during disconnect and disposes stale discovery on target switch', async () => {
+    const sockets: MockWebSocket[] = [];
+    const { fetchFn } = createChatmanAccessFetch({ roomId: '1SwitchedTarget' });
+
+    let markDiscoveryStarted: () => void = () => undefined;
+    const onDiscoveryStarted = new Promise<void>((resolve) => {
+      markDiscoveryStarted = resolve;
+    });
+    let resolveDiscovery: (result: XSessionDiscoveryResult) => void = () => undefined;
+
+    const disposeSpy = vi.fn<() => Promise<void>>(async () => {
+      throw new Error('window already destroyed');
+    });
+    const bridge: XSessionBridge = {
+      discoverLiveBroadcast: vi.fn(
+        () =>
+          new Promise<XSessionDiscoveryResult>((resolve) => {
+            resolveDiscovery = resolve;
+            markDiscoveryStarted();
+          }),
+      ),
+      dispose: disposeSpy,
+    };
+
+    const adapter = new XAdapter({
+      fetchFn,
+      wsFactory: (url) => {
+        const ws = new MockWebSocket(url);
+        sockets.push(ws);
+        return ws;
+      },
+      sessionBridge: bridge,
+    });
+
+    const statuses: PlatformStatus[] = [];
+    adapter.onStatus((s) => statuses.push(s));
+
+    const firstConnect = adapter.connect('@firsthandle');
+    await onDiscoveryStarted;
+
+    // Switching targets while discovery is pending tears down the previous bridge window
+    await adapter.connect('https://x.com/i/broadcasts/1SwitchedTarget');
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(sockets).toHaveLength(1);
+    sockets[0].emitOpen();
+    expect(statuses.at(-1)).toMatchObject({ state: 'connected' });
+
+    // Disconnect still succeeds and resets to idle even if dispose() rejects
+    await expect(adapter.disconnect()).resolves.toBeUndefined();
+    expect(disposeSpy).toHaveBeenCalledTimes(2);
+    expect(statuses.at(-1)).toEqual({ platform: 'x', state: 'idle', target: '' });
+
+    resolveDiscovery({ status: 'offline' });
+    await firstConnect;
+    expect(statuses.at(-1)).toEqual({ platform: 'x', state: 'idle', target: '' });
+  });
 });
 
 describe('ElectronXSessionBridge with mocked Electron runtime', () => {
