@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { YTNodes } from 'youtubei.js';
 import type {
@@ -922,5 +924,18 @@ describe('YouTubeAdapter', () => {
 
     expect(pendingChat.started).toBe(false);
     expect(statuses[statuses.length - 1]?.state).toBe('idle');
+  });
+
+  it('lazy-loads youtubei.js via type-only top-level import and dynamic import()', () => {
+    const adapterSource = readFileSync(
+      resolve(__dirname, '../../../src/main/adapters/youtube/youtube-adapter.ts'),
+      'utf8',
+    );
+
+    expect(adapterSource).not.toMatch(/^\s*import\s+(?!type\b)[^;\n]*['"]youtubei\.js['"]/m);
+    expect(adapterSource).toMatch(
+      /^\s*import\s+type\s+\{\s*Innertube\s*\}\s+from\s+['"]youtubei\.js['"];/m,
+    );
+    expect(adapterSource).toMatch(/await\s+import\(['"]youtubei\.js['"]\)/);
   });
 });
