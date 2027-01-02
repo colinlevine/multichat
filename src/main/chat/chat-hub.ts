@@ -37,6 +37,7 @@ export interface ChatHubAdapters {
 export interface ChatHubOptions {
   settingsStore?: SettingsStore;
   settingsFilePath?: string;
+  initialSettings?: AppSettings;
   emoteEngine?: EmoteEngine;
   badgeEngine?: BadgeEngine;
   adapters?: Partial<ChatHubAdapters>;
@@ -45,6 +46,10 @@ export interface ChatHubOptions {
   obsPortOverride?: number;
   /** Maximum time start() waits for global emotes and badges before proceeding in the background. */
   globalEmoteStartTimeoutMs?: number;
+}
+
+export interface ChatHubStartOptions {
+  background?: boolean;
 }
 
 function cloneSettings(settings: AppSettings): AppSettings {
@@ -90,6 +95,11 @@ export class ChatHub {
   private obsStatus: ObsServerStatus;
   private messages: ChatMessage[] = [];
   private activePlatforms: PlatformConfig = { ...DEFAULT_PLATFORMS };
+  private platformGenerations: Record<PlatformId, number> = {
+    twitch: 0,
+    youtube: 0,
+    x: 0,
+  };
   private lastLoadedTwitchRoomId: string | null = null;
 
   private adapterUnsubscribers: Array<() => void> = [];
@@ -107,6 +117,9 @@ export class ChatHub {
       options.settingsStore ??
       new SettingsStore({
         filePath: options.settingsFilePath ?? join(process.cwd(), 'multichat-settings.json'),
+        ...(options.initialSettings !== undefined
+          ? { initialSettings: options.initialSettings }
+          : {}),
       });
     this.emoteEngine = options.emoteEngine ?? new EmoteEngine();
     this.badgeEngine = options.badgeEngine ?? new BadgeEngine();
@@ -129,25 +142,29 @@ export class ChatHub {
     this.attachAdapterListeners();
   }
 
-  start(): Promise<InitialAppState> {
-    return this.enqueueOp(async () => {
-      if (this.started) {
+  start(options?: ChatHubStartOptions): Promise<InitialAppState> {
+    if (options?.background !== true) {
+      return this.enqueueOp(async () => {
+        if (this.started) {
+          return this.getInitialState();
+        }
+        this.started = true;
+        this.attachAdapterListeners();
+
+        const loaded = await this.settingsStore.load();
+        this.settings = loaded;
+        this.statuses = createIdleStatuses(loaded.platforms);
+        this.trimMessages();
+
+        await this.loadGlobalAssetsSafely();
+        await this.applyObsSettings();
+        await this.reconcilePlatforms(loaded.platforms);
+
         return this.getInitialState();
-      }
-      this.started = true;
-      this.attachAdapterListeners();
+      });
+    }
 
-      const loaded = await this.settingsStore.load();
-      this.settings = loaded;
-      this.statuses = createIdleStatuses(loaded.platforms);
-      this.trimMessages();
-
-      await this.loadGlobalAssetsSafely();
-      await this.applyObsSettings();
-      await this.reconcilePlatforms(loaded.platforms);
-
-      return this.getInitialState();
-    });
+    return this.startInBackground();
   }
 
   getInitialState(): InitialAppState {
@@ -205,6 +222,9 @@ export class ChatHub {
     return this.enqueueOp(async () => {
       this.started = false;
       this.detachAdapterListeners();
+      for (const platform of ALL_PLATFORMS) {
+        this.platformGenerations[platform] += 1;
+      }
       this.activePlatforms = { ...DEFAULT_PLATFORMS };
       this.clearTwitchChannelAssets();
 
@@ -343,6 +363,100 @@ export class ChatHub {
     );
   }
 
+  private async startInBackground(): Promise<InitialAppState> {
+    let pendingConnects: Array<{
+      platform: PlatformId;
+      target: string;
+      generation: number;
+    }> = [];
+    let shouldLaunchBackground = false;
+
+    const initialState = await this.enqueueOp(async () => {
+      if (this.started) {
+        return this.getInitialState();
+      }
+      this.started = true;
+      this.attachAdapterListeners();
+      shouldLaunchBackground = true;
+
+      const loaded = this.settingsStore.isPreseeded
+        ? this.settingsStore.get()
+        : await this.settingsStore.load();
+      this.settings = loaded;
+      this.trimMessages();
+
+      const nextConnects: Array<{
+        platform: PlatformId;
+        target: string;
+        generation: number;
+      }> = [];
+
+      for (const platform of ALL_PLATFORMS) {
+        const target = loaded.platforms[platform];
+        this.platformGenerations[platform] += 1;
+        const generation = this.platformGenerations[platform];
+
+        if (target) {
+          this.activePlatforms[platform] = target;
+          this.setPlatformStatus({ platform, state: 'connecting', target });
+          nextConnects.push({ platform, target, generation });
+        } else {
+          this.activePlatforms[platform] = '';
+          this.setPlatformStatus({ platform, state: 'idle', target: '' });
+        }
+      }
+
+      pendingConnects = nextConnects;
+      return this.getInitialState();
+    });
+
+    if (shouldLaunchBackground && this.started) {
+      void this.loadGlobalAssetsSafely();
+      void this.enqueueOp(async () => {
+        if (this.started) {
+          await this.applyObsSettings();
+        }
+      }).catch(() => undefined);
+      for (const { platform, target, generation } of pendingConnects) {
+        void this.connectPlatformInBackground(platform, target, generation);
+      }
+    }
+
+    return initialState;
+  }
+
+  private async connectPlatformInBackground(
+    platform: PlatformId,
+    target: string,
+    generation: number,
+  ): Promise<void> {
+    if (
+      !this.started ||
+      this.platformGenerations[platform] !== generation ||
+      this.activePlatforms[platform] !== target
+    ) {
+      return;
+    }
+
+    try {
+      await this.adapters[platform].connect(target);
+    } catch (error) {
+      if (
+        this.started &&
+        this.platformGenerations[platform] === generation &&
+        this.activePlatforms[platform] === target
+      ) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.setPlatformStatus({
+          platform,
+          state: 'error',
+          target,
+          detail,
+        });
+      }
+    }
+  }
+
   private async reconcileSinglePlatform(
     platform: PlatformId,
     prevTarget: string,
@@ -352,6 +466,8 @@ export class ChatHub {
       return;
     }
 
+    this.platformGenerations[platform] += 1;
+    const generation = this.platformGenerations[platform];
     const adapter = this.adapters[platform];
 
     if (!nextTarget) {
@@ -364,11 +480,14 @@ export class ChatHub {
       } catch {
         // Ignore teardown failures on removal so status still resets cleanly.
       }
-      this.setPlatformStatus({ platform, state: 'idle', target: '' });
+      if (this.platformGenerations[platform] === generation) {
+        this.setPlatformStatus({ platform, state: 'idle', target: '' });
+      }
       return;
     }
 
     if (prevTarget) {
+      this.activePlatforms[platform] = '';
       if (platform === 'twitch') {
         this.clearTwitchChannelAssets();
       }
@@ -383,13 +502,18 @@ export class ChatHub {
     try {
       await adapter.connect(nextTarget);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      this.setPlatformStatus({
-        platform,
-        state: 'error',
-        target: nextTarget,
-        detail,
-      });
+      if (
+        this.platformGenerations[platform] === generation &&
+        this.activePlatforms[platform] === nextTarget
+      ) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.setPlatformStatus({
+          platform,
+          state: 'error',
+          target: nextTarget,
+          detail,
+        });
+      }
     }
   }
 
@@ -400,6 +524,10 @@ export class ChatHub {
   }
 
   private handlePlatformStatus(status: PlatformStatus): void {
+    if (status.target !== '' && this.activePlatforms[status.platform] !== status.target) {
+      return;
+    }
+
     this.setPlatformStatus(status);
 
     if (
