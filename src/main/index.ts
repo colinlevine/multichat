@@ -151,19 +151,20 @@ function registerIpcHandlers(hub: ChatHub, checker: UpdateChecker): void {
   checker.onUpdateAvailable((info) => sendToRenderer(IPC_CHANNELS.UPDATE_AVAILABLE, info));
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   configureApplicationMenu();
   chatHub = new ChatHub({
     settingsFilePath,
+    initialSettings: startupSettings,
   });
   updateChecker = new UpdateChecker({
     currentVersion: app.getVersion(),
   });
   registerIpcHandlers(chatHub, updateChecker);
-  await chatHub.start();
-  updateChecker.start();
   hasCreatedMainWindow = true;
   mainWindow = createMainWindow();
+  void chatHub.start({ background: true });
+  updateChecker.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -25,6 +25,16 @@ describe('main window and dark-surface invariants', () => {
     expect(readyIndex).toBeGreaterThan(graphicsIndex);
     expect(readyIndex).toBeGreaterThan(desktopNameIndex);
     expect(graphicsIndex).toBeGreaterThan(readSyncIndex);
+
+    expect(mainSource).toContain('initialSettings: startupSettings');
+    expect(mainSource).toContain('chatHub.start({ background: true })');
+    expect(mainSource).not.toContain('await chatHub.start(');
+    expect(mainSource.indexOf('mainWindow = createMainWindow()')).toBeLessThan(
+      mainSource.indexOf('chatHub.start({ background: true })'),
+    );
+
+    const viteConfig = readFileSync(resolve(ROOT_DIR, 'electron.vite.config.ts'), 'utf8');
+    expect(viteConfig.match(/minify:\s*true/g)?.length).toBe(3);
   });
 
   it('keeps dark pre-stylesheet HTML and opaque paint-contained chat CSS surfaces', () => {
