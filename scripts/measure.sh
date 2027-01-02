@@ -2,11 +2,13 @@
 set -euo pipefail
 
 MODE="default"
+SKIP_BUILD=0
 ELECTRON_BIN=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --check) MODE="check" ;;
     --startup) MODE="startup" ;;
+    --skip-build) SKIP_BUILD=1 ;;
     *) ELECTRON_BIN="$1" ;;
   esac
   shift
@@ -23,12 +25,16 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
   fi
 fi
 
-rm -rf out
-START_NS="$(date +%s%N)"
-npm run build >/dev/null
-END_NS="$(date +%s%N)"
-BUILD_MS="$(( (END_NS - START_NS) / 1000000 ))"
-BUILD_S="$(( (BUILD_MS + 999) / 1000 ))"
+BUILD_MS=0
+BUILD_S=0
+if [ "$SKIP_BUILD" -eq 0 ] || [ ! -f out/main/index.js ]; then
+  rm -rf out
+  START_MS="$(node -p 'Date.now()')"
+  npm run build >/dev/null
+  END_MS="$(node -p 'Date.now()')"
+  BUILD_MS="$(( END_MS - START_MS ))"
+  BUILD_S="$(( (BUILD_MS + 999) / 1000 ))"
+fi
 
 OUT_KB="$(du -sk out | awk '{print $1}')"
 PROD_DEPS="$(node -p 'Object.keys(require("./package.json").dependencies || {}).length')"
@@ -52,21 +58,88 @@ if [ "$MODE" = "startup" ]; then
   echo "renderer_css_kb=${RENDERER_CSS_KB}"
   echo "eager_youtubei_require=${EAGER_YT}"
 
-  BIN="${ELECTRON_BIN:-dist_electron/linux-unpacked/multichat}"
-  if [ -x "$BIN" ]; then
-    BENCH_CFG="$(mktemp -d)"
-    trap 'rm -rf "$BENCH_CFG"' EXIT
-    mkdir -p "$BENCH_CFG/multichat"
-    cat > "$BENCH_CFG/multichat/settings.json" <<'EOF'
-{"schemaVersion":2,"platforms":{"twitch":"shroud","youtube":"@mkbhd","x":""},"obsOverlay":{"enabled":false,"port":47821,"fontSize":16,"fadeSeconds":0,"showTimestamps":false,"chatBadges":{"twitch":true,"youtube":true,"x":true}},"appearance":{"fontSize":14,"showTimestamps":true,"maxBufferMessages":500,"hardwareAcceleration":true,"chatBadges":{"twitch":true,"youtube":true,"x":true}}}
-EOF
-    LAUNCH_NS="$(date +%s%N)"
-    BENCH_OUT="$(XDG_CONFIG_HOME="$BENCH_CFG" MULTICHAT_BENCHMARK_STARTUP=1 "$BIN" 2>&1 || true)"
-    DONE_NS="$(date +%s%N)"
-    WALL_MS="$(( (DONE_NS - LAUNCH_NS) / 1000000 ))"
-    echo "electron_wall_ms=${WALL_MS}"
-    printf '%s\n' "$BENCH_OUT" | grep -E '^startup_(ready|show)_ms=' || true
-  fi
+  ELECTRON_BIN="$ELECTRON_BIN" node -e '
+    const { spawnSync } = require("node:child_process");
+    const { existsSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+    const { tmpdir } = require("node:os");
+    const { join, resolve } = require("node:path");
+
+    let bin = process.env.ELECTRON_BIN || "";
+    const args = [];
+    if (!bin) {
+      const unpacked = resolve("dist_electron/linux-unpacked/multichat");
+      if (process.platform === "linux" && existsSync(unpacked)) {
+        bin = unpacked;
+      } else if (existsSync(resolve("node_modules/electron/path.txt"))) {
+        try {
+          const electronPath = require("electron");
+          if (typeof electronPath === "string" && existsSync(electronPath)) {
+            bin = electronPath;
+            args.push(".");
+          }
+        } catch {
+          // Electron binary not installed locally.
+        }
+      }
+    }
+    if (!bin || !existsSync(bin)) process.exit(0);
+
+    const userDataDir = mkdtempSync(join(tmpdir(), "multichat-startup-bench-"));
+    try {
+      writeFileSync(
+        join(userDataDir, "settings.json"),
+        JSON.stringify({
+          schemaVersion: 2,
+          platforms: { twitch: "shroud", youtube: "@mkbhd", x: "" },
+          obsOverlay: {
+            enabled: false,
+            port: 47821,
+            fontSize: 16,
+            fadeSeconds: 0,
+            showTimestamps: false,
+            chatBadges: { twitch: true, youtube: true, x: true },
+          },
+          appearance: {
+            fontSize: 14,
+            showTimestamps: true,
+            maxBufferMessages: 500,
+            hardwareAcceleration: true,
+            chatBadges: { twitch: true, youtube: true, x: true },
+          },
+        }),
+      );
+
+      let cmd = bin;
+      let cmdArgs = [...args, `--user-data-dir=${userDataDir}`];
+      const headlessLinux =
+        process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+      if (headlessLinux) {
+        cmdArgs.push("--no-sandbox");
+        if (spawnSync("which", ["xvfb-run"]).status === 0) {
+          cmd = "xvfb-run";
+          cmdArgs = ["-a", bin, ...cmdArgs];
+        }
+      }
+
+      const startMs = Date.now();
+      const res = spawnSync(cmd, cmdArgs, {
+        encoding: "utf8",
+        timeout: 20_000,
+        env: { ...process.env, MULTICHAT_BENCHMARK_STARTUP: "1" },
+      });
+      const wallMs = Date.now() - startMs;
+      const combined = `${res.stdout || ""}\n${res.stderr || ""}`;
+      const readyMatch = combined.match(/^startup_ready_ms=(\d+)/m);
+      const showMatch = combined.match(/^startup_show_ms=(\d+)/m);
+      if (showMatch) {
+        console.log(`electron_wall_ms=${wallMs}`);
+        if (readyMatch) console.log(`startup_ready_ms=${readyMatch[1]}`);
+        console.log(`startup_show_ms=${showMatch[1]}`);
+      }
+    } finally {
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
+  '
   exit 0
 fi
 

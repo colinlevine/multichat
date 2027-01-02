@@ -38,6 +38,9 @@ jobs:
           WIN_TESTS_SUMMARY: ${{ needs.checks.outputs.win_tests_summary }}
           MAC_TESTS: ${{ needs.checks.outputs.mac_tests }}
           MAC_TESTS_SUMMARY: ${{ needs.checks.outputs.mac_tests_summary }}
+          UBUNTU_LAUNCH: ${{ needs.checks.outputs.ubuntu_launch_summary }}
+          WIN_LAUNCH: ${{ needs.checks.outputs.win_launch_summary }}
+          MAC_LAUNCH: ${{ needs.checks.outputs.mac_launch_summary }}
           TYPECHECK: ${{ needs.checks.outputs.typecheck }}
           LINT: ${{ needs.checks.outputs.lint }}
           INVARIANTS: ${{ needs.checks.outputs.invariants }}
@@ -90,12 +93,12 @@ jobs:
             const body = [
               `### Automated CI Results${shaLink}`,
               "",
-              "#### Tests (`vitest`)",
-              "| Platform | Status | Result |",
-              "|---|---|---|",
-              `| Ubuntu | ${badge(env.UBUNTU_TESTS, env.CHECKS_RESULT)} | ${env.UBUNTU_TESTS_SUMMARY || "see job logs"} |`,
-              `| Windows | ${badge(env.WIN_TESTS, env.CHECKS_RESULT)} | ${env.WIN_TESTS_SUMMARY || "see job logs"} |`,
-              `| macOS | ${badge(env.MAC_TESTS, env.CHECKS_RESULT)} | ${env.MAC_TESTS_SUMMARY || "see job logs"} |`,
+              "#### Tests (`vitest`) & Cold Launch",
+              "| Platform | Status | Result | Launch (ℹ️ Info) |",
+              "|---|---|---|---|",
+              `| Ubuntu | ${badge(env.UBUNTU_TESTS, env.CHECKS_RESULT)} | ${env.UBUNTU_TESTS_SUMMARY || "see job logs"} | ${env.UBUNTU_LAUNCH || "unavailable"} |`,
+              `| Windows | ${badge(env.WIN_TESTS, env.CHECKS_RESULT)} | ${env.WIN_TESTS_SUMMARY || "see job logs"} | ${env.WIN_LAUNCH || "unavailable"} |`,
+              `| macOS | ${badge(env.MAC_TESTS, env.CHECKS_RESULT)} | ${env.MAC_TESTS_SUMMARY || "see job logs"} | ${env.MAC_LAUNCH || "unavailable"} |`,
               "",
               "#### Verification & Budget (Ubuntu)",
               "| Check | Status | Details |",
