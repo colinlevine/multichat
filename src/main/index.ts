@@ -17,6 +17,9 @@ const startupSettings = readSettingsSync(settingsFilePath);
 configureGraphics(app, {
   hardwareAcceleration: startupSettings.appearance.hardwareAcceleration,
 });
+if (process.platform === 'linux') {
+  app.setDesktopName('multichat.desktop');
+}
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
