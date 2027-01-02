@@ -43,6 +43,15 @@ dmg:
 linux:
   category: Network
   icon: build/icon.png
+  desktop:
+    entry:
+      Name: multichat
+      GenericName: Multi-Platform Stream Chat
+      Comment: Real-time multi-stream chat viewer for Twitch, YouTube, and X
+      Categories: Network;Chat;
+      Keywords: twitch;youtube;x;chat;stream;obs;
+      StartupWMClass: multichat
+      StartupNotify: true
   target:
     - target: AppImage
       arch:

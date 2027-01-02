@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
@@ -141,6 +141,27 @@ describe('cross-platform packaging assets and release workflow', () => {
     for (const ref of new Set(buildRefs)) {
       expect(existsSync(resolve(REPO_ROOT, ref))).toBe(true);
     }
+  });
+
+  it('aligns Linux desktop metadata, executable install.sh, and README install docs', () => {
+    const builderConfig = readRepoFile('electron-builder.yml');
+    expect(builderConfig).toMatch(/desktop:\s*\n\s+entry:/);
+    expect(builderConfig).toContain('Name: multichat');
+    expect(builderConfig).toContain('StartupWMClass: multichat');
+    expect(builderConfig).toContain('Categories: Network;Chat;');
+    expect(builderConfig).toContain('StartupNotify: true');
+
+    const installScriptPath = resolve(REPO_ROOT, 'install.sh');
+    expect(existsSync(installScriptPath)).toBe(true);
+    expect(() => accessSync(installScriptPath, constants.X_OK)).not.toThrow();
+
+    const readme = readRepoFile('README.md');
+    expect(readme).toMatch(/^## Download & install$/m);
+    expect(readme).toContain(
+      'https://raw.githubusercontent.com/colinlevine/multichat/main/install.sh',
+    );
+    expect(readme).toContain('--uninstall');
+    expect(readme).not.toContain('sudo install -m 755 /tmp/multichat.AppImage');
   });
 
   it('defines reusable CI checks on Node 24 called by PR CI without skipped main jobs', () => {

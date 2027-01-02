@@ -18,9 +18,12 @@ describe('main window and dark-surface invariants', () => {
     const readyIndex = mainSource.indexOf('app.whenReady()');
     const graphicsIndex = mainSource.indexOf('configureGraphics(');
     const readSyncIndex = mainSource.indexOf('readSettingsSync(');
+    const desktopNameIndex = mainSource.indexOf("app.setDesktopName('multichat.desktop')");
     expect(readSyncIndex).toBeGreaterThan(-1);
     expect(graphicsIndex).toBeGreaterThan(-1);
+    expect(desktopNameIndex).toBeGreaterThan(-1);
     expect(readyIndex).toBeGreaterThan(graphicsIndex);
+    expect(readyIndex).toBeGreaterThan(desktopNameIndex);
     expect(graphicsIndex).toBeGreaterThan(readSyncIndex);
   });
 

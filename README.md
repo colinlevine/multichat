@@ -17,17 +17,15 @@ Download the latest build from [GitHub Releases](https://github.com/colinlevine/
   Run the installer, or extract the `.zip` archive once and launch `multichat.exe`. *(If Windows SmartScreen warns on an unsigned build, click **More info → Run anyway**.)*
 - **macOS:** [Download Apple Silicon (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-arm64.dmg) · [Download Intel (.dmg)](https://github.com/colinlevine/multichat/releases/latest/download/multichat-macos-x64.dmg)
   Open the `.dmg` and drag **multichat** into **Applications**. *(On unsigned builds, right-click the app → **Open** the first time, or allow it under **System Settings → Privacy & Security**.)*
-- **Linux (`x64`):**
-  - **Debian / Ubuntu / Mint (`.deb`)** — installs straight from GitHub and automatically adds `multichat` to `PATH` (`/usr/bin/multichat`) and your app menu:
-    ```bash
-    curl -fLo /tmp/multichat.deb https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-amd64.deb && sudo apt install -y /tmp/multichat.deb && rm /tmp/multichat.deb
-    ```
-  - **Any Linux distro (`.AppImage`)** — installs straight from GitHub onto `PATH` (`/usr/local/bin/multichat`):
-    ```bash
-    curl -fLo /tmp/multichat.AppImage https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-x64.AppImage && sudo install -m 755 /tmp/multichat.AppImage /usr/local/bin/multichat && rm /tmp/multichat.AppImage
-    ```
-    *(On Ubuntu 22.04+, install `libfuse2` if AppImages don't launch.)*
-  - Direct downloads: [multichat-linux-amd64.deb](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-amd64.deb) · [multichat-linux-x64.AppImage](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-x64.AppImage)
+- **Linux (`x64`):** Works on Arch, Ubuntu, Fedora, and other distros — no `sudo` or `fuse2` required. Installs `multichat` to `~/.local/bin` and automatically creates the desktop app entry and icon:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/colinlevine/multichat/main/install.sh | bash
+  ```
+  To uninstall:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/colinlevine/multichat/main/install.sh | bash -s -- --uninstall
+  ```
+  Direct downloads: [multichat-linux-amd64.deb](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-amd64.deb) *(or `sudo apt install ./multichat-linux-amd64.deb` on Debian/Ubuntu)* · [multichat-linux-x64.AppImage](https://github.com/colinlevine/multichat/releases/latest/download/multichat-linux-x64.AppImage)
 
 ## Development & building from source
 
