@@ -133,7 +133,8 @@ describe('install.sh Linux no-sudo installer', () => {
     }
   });
 
-  describe.skipIf(!isLinux)('Linux execution', () => {
+  if (isLinux) {
+    describe('Linux execution', () => {
     it('performs a fresh install with launcher, extracted app, icon, desktop entry, and arg forwarding', () => {
     const root = createTempDir('multichat-install-fresh-');
     const homeDir = join(root, 'home');
@@ -341,5 +342,6 @@ describe('install.sh Linux no-sudo installer', () => {
     expect(newlineHomeRes.status).not.toBe(0);
     expect(newlineHomeRes.stderr).toContain('must not contain newlines');
   });
-  });
+    });
+  }
 });
