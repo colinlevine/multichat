@@ -70,15 +70,15 @@ if [ "$MODE" = "startup" ]; then
       const unpacked = resolve("dist_electron/linux-unpacked/multichat");
       if (process.platform === "linux" && existsSync(unpacked)) {
         bin = unpacked;
-      } else if (existsSync(resolve("node_modules/electron/path.txt"))) {
+      } else if (existsSync(resolve("node_modules/electron/path.txt")) || process.env.CI === "true") {
         try {
           const electronPath = require("electron");
           if (typeof electronPath === "string" && existsSync(electronPath)) {
             bin = electronPath;
             args.push(".");
           }
-        } catch {
-          // Electron binary not installed locally.
+        } catch (err) {
+          if (process.env.CI === "true") console.error(String(err));
         }
       }
     }
@@ -135,6 +135,9 @@ if [ "$MODE" = "startup" ]; then
         console.log(`electron_wall_ms=${wallMs}`);
         if (readyMatch) console.log(`startup_ready_ms=${readyMatch[1]}`);
         console.log(`startup_show_ms=${showMatch[1]}`);
+      } else if (process.env.CI === "true") {
+        console.error(`launch probe exited status=${res.status} signal=${res.signal}`);
+        if (combined.trim()) console.error(combined.trim().slice(0, 800));
       }
     } finally {
       rmSync(userDataDir, { recursive: true, force: true });
