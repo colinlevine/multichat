@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, sanitizeSettings } from '../../shared/validation';
 
 export interface SettingsStoreOptions {
   filePath: string;
+  initialSettings?: AppSettings;
 }
 
 export interface SettingsPatch {
@@ -66,11 +67,14 @@ export function readSettingsSync(filePath: string): AppSettings {
 
 export class SettingsStore {
   readonly filePath: string;
-  private current: AppSettings = sanitizeSettings(DEFAULT_SETTINGS);
+  readonly isPreseeded: boolean;
+  private current: AppSettings;
   private opQueue: Promise<void> = Promise.resolve();
 
   constructor(options: SettingsStoreOptions) {
     this.filePath = options.filePath;
+    this.isPreseeded = options.initialSettings !== undefined;
+    this.current = sanitizeSettings(options.initialSettings ?? DEFAULT_SETTINGS);
   }
 
   get(): AppSettings {
